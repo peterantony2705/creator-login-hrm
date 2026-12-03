@@ -7,8 +7,8 @@
     2. Loading view       placeholder blocks while data loads
     3. Error view         shown when something cannot load
     4. Main view          status line, location card, check-in/out button,
-                          optional summary tiles and today's timeline
-    5. Camera dialog      opens before check-in / check-out
+                          optional summary tiles and today's timeline, Apply Leave button
+    5. Camera dialog      opens before check-in / check-out (note dialog first for Hybrid outside the office)
     6. Toast              short success / error message
 
   Script order matters: each file uses the ones above it.
@@ -24,6 +24,56 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@500;600&display=swap"
     rel="stylesheet">
   <link rel="stylesheet" href="css/styles.css">
+  <style>
+    /* Note dialog (Hybrid) and Apply Leave button. Reuses the camera dialog look from styles.css. */
+    .note-input {
+      width: 100%;
+      min-height: 120px;
+      margin-top: 12px;
+      padding: 12px;
+      box-sizing: border-box;
+      border: 1.5px solid #c9ced8;
+      border-radius: 12px;
+      background: #fff;
+      color: #10192b;
+      font: inherit;
+      resize: vertical;
+    }
+
+    .note-input:focus {
+      outline: 2px solid var(--accent, #c8973f);
+      outline-offset: 1px;
+    }
+
+    .note-meta {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 8px 0 14px;
+      font-size: 13px;
+    }
+
+    .leave-area {
+      margin-top: 20px;
+      padding-bottom: 12px;
+    }
+
+    .leave-button {
+      width: 100%;
+      padding: 14px 16px;
+      border: 1.5px solid var(--navy, #10192b);
+      border-radius: 14px;
+      background: transparent;
+      color: var(--navy, #10192b);
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .leave-button:active {
+      background: rgba(16, 25, 43, .08);
+    }
+  </style>
   <!-- Zoho Creator JS API v2 -->
   <script src="https://static.zohocdn.com/creator/widgets/version/2.0/widgetsdk-min.js"></script>
 </head>
@@ -113,14 +163,16 @@
             <circle class="field-pin__ring" cx="100" cy="100" r="86" />
             <circle class="field-pin__ring field-pin__ring--inner" cx="100" cy="100" r="56" />
             <circle class="field-pin__pulse" cx="100" cy="150" r="10" />
-            <path class="field-pin__body" d="M100 36c-24 0-42 18-42 42 0 32 42 78 42 78s42-46 42-78c0-24-18-42-42-42z" />
+            <path class="field-pin__body"
+              d="M100 36c-24 0-42 18-42 42 0 32 42 78 42 78s42-46 42-78c0-24-18-42-42-42z" />
             <circle class="field-pin__hole" cx="100" cy="78" r="15" />
           </svg>
 
           <div class="geo-card__info">
             <p class="geo-card__title" id="geoTitle"></p>
             <p class="geo-card__message" id="geoMessage"></p>
-            <div class="geo-card__distance" id="geoDistanceRow"><span id="geoDistance">&mdash;</span><small id="geoDistanceLimit"></small></div>
+            <div class="geo-card__distance" id="geoDistanceRow"><span id="geoDistance">&mdash;</span><small
+                id="geoDistanceLimit"></small></div>
             <div class="geo-card__footer">
               <span id="geoAccuracy"></span>
               <button class="text-link-button" id="retryLocationButton" type="button">&#8635; Retry</button>
@@ -136,8 +188,8 @@
           <button class="punch-button punch-button--check-in" id="punchButton" type="button" disabled>
             <span class="punch-button__icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="26" height="26">
-                <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                  stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5" />
+                <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                  d="M5 12.5l4.5 4.5L19 7.5" />
               </svg>
             </span>
             <span class="punch-button__label" id="punchLabel">Check In</span>
@@ -156,6 +208,12 @@
         <div class="card" id="timelineCard" hidden>
           <h2 class="card__title">Today</h2>
           <div class="timeline" id="timelineList"></div>
+        </div>
+
+        <!-- Apply Leave: only redirects to the Creator leave report (config.js: leave) -->
+        <div class="leave-area" id="leaveArea" hidden>
+          <button class="leave-button" id="leaveButton" type="button"><span id="leaveButtonLabel">Apply
+              Leave</span></button>
         </div>
 
       </section>
@@ -196,6 +254,24 @@
     </div>
   </div>
 
+  <!-- ===== 5b. NOTE DIALOG (Hybrid staff outside the office) ===== -->
+  <div class="camera-modal" id="noteModal" hidden role="dialog" aria-modal="true" aria-labelledby="noteTitle">
+    <div class="camera-modal__box">
+      <div class="camera-modal__header">
+        <h3 id="noteTitle">Add a note</h3>
+        <button class="camera-modal__close" id="noteCloseButton" type="button" aria-label="Cancel">&times;</button>
+      </div>
+      <p class="muted-text" id="noteIntro"></p>
+      <textarea class="note-input" id="noteInput" rows="5"></textarea>
+      <div class="note-meta"><span class="muted-text" id="noteHelp"></span><span class="muted-text"
+          id="noteCounter"></span></div>
+      <div class="camera-actions">
+        <button class="button button--ghost" id="noteCancelButton" type="button">Cancel</button>
+        <button class="button button--primary" id="noteContinueButton" type="button" disabled>Continue</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ===== 6. TOAST ===== -->
   <div class="toast" id="toastMessage" role="status"></div>
 
@@ -207,6 +283,7 @@
   <script src="js/attendance-api.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/camera.js"></script>
+  <script src="js/note.js"></script>
   <script src="js/main.js"></script>
 </body>
 

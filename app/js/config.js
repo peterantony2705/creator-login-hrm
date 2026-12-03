@@ -109,6 +109,8 @@ window.AppConfig = {
       checkInLocation: "Check_In_Location", // multi-line text: "lat, lng (accuracy) + map link"
       checkOutImage: "Check_Out_Image1", // Image field
       checkOutLocation: "Check_Out_Location", // multi-line text
+      checkInNotes: "Check_in_Notes", // multi-line text: Hybrid staff note at check-in (outside the office area)
+      checkOutNotes: "Check_Out_Notes", // multi-line text: Hybrid staff note at check-out (outside the office area)
     },
     // Form: Add_Location
     location: {
@@ -150,6 +152,9 @@ window.AppConfig = {
   staffRules: {
     officeBasedTypes: ["Office-Based"], // -> INSIDE_OFFICE_RADIUS
     fieldBasedTypes: ["Field-Based"], // -> ANYWHERE
+    // Inside the office radius: normal punch. Outside it: a note (note.minLength to note.maxLength
+    // characters) is asked first, then the photo, and the note is saved in the Notes field.
+    hybridTypes: ["Hybrid"], // -> HYBRID
     // Rule used when Employee_Type is empty or not listed above.
     // "INSIDE_OFFICE_RADIUS" is the safe choice.
     unknownTypeRule: "INSIDE_OFFICE_RADIUS",
@@ -175,6 +180,9 @@ window.AppConfig = {
     maxGpsErrorMetres: 300,
     // true = allow when (distance - GPS error) <= radius. Gives borderline cases the benefit of the doubt.
     subtractGpsErrorFromDistance: false,
+    // Same idea for Hybrid staff. true = the note is asked only when (distance - GPS error) is still
+    // outside the radius, so normal GPS drift inside the office never triggers it.
+    hybridSubtractGpsErrorFromDistance: true,
     // How long the browser may take to return a position.
     gpsTimeoutMs: 15000,
     // true = keep tracking while the page is open; false = read the position once.
@@ -192,6 +200,29 @@ window.AppConfig = {
     longestSidePixels: 800, // the photo is shrunk to this size before upload
     jpegQuality: 0.72, // 0 (smallest) to 1 (best)
     stampDateTime: true, // print date and time on the photo
+  },
+
+  /* ==========================================================================
+   * 8b. NOTE  (Hybrid staff punching outside the office area)
+   * ========================================================================== */
+  note: {
+    minLength: 15,
+    maxLength: 500,
+  },
+
+  /* ==========================================================================
+   * 8c. APPLY LEAVE BUTTON  (bottom of the page, only redirects)
+   *     The super-admin test uses the Creator LOGIN email, never a page parameter.
+   * ========================================================================== */
+  leave: {
+    enabled: true,
+    regularUrl:
+      "https://hr.babyisland.co/babyisland/attendance#Report:All_Leaves",
+    superAdminUrl:
+      "https://creatorapp.zoho.in/babyisland/attendance#Report:All_Leaves",
+    superAdminEmails: ["babyisland.dsmm@gmail.com"],
+    // "same" = replace the current page, "new" = open a new tab.
+    openIn: "same",
   },
 
   /* ==========================================================================
@@ -295,6 +326,11 @@ window.AppConfig = {
         message:
           "No location restriction applies to you. Your location is recorded with every check-in and check-out.",
       },
+      hybridOutside: {
+        title: "Outside office area",
+        message:
+          "You are {overBy} outside {office}. You can still {action}, but a note is required.",
+      },
       permissionDenied: {
         title: "Location blocked",
         message:
@@ -329,6 +365,7 @@ window.AppConfig = {
       noLocationConfigured: "Office location is not set up",
       locationNeeded: "Location access is needed to {action}",
       working: "Working…",
+      hybridOutside: "Outside {office}: a note is required to {action}",
     },
     notes: {
       defaultRadiusUsed:
@@ -339,8 +376,23 @@ window.AppConfig = {
       checkedOut: "Checked out successfully",
       photoUploadFailed: "Saved, but the photo could not be uploaded. Tell HR.",
       photoCancelled: "Photo not taken, so nothing was saved.",
+      noteCancelled: "Note not added, so nothing was saved.",
       saving: "Saving to Attendance…",
     },
+    note: {
+      titleDefault: "Add a note",
+      titleCheckIn: "Note for Check In",
+      titleCheckOut: "Note for Check Out",
+      intro:
+        "You are outside {office}. Write a short note on where you are and why, then continue to take your photo.",
+      placeholder: "Write your note here…",
+      helpTooShort: "Write at least {min} characters ({remaining} more to go).",
+      helpOk: "Looks good. Tap Continue to take your photo.",
+      counter: "{count} / {max}",
+      continueButton: "Continue",
+      cancelButton: "Cancel",
+    },
+    leaveButton: { label: "Apply Leave" },
     camera: {
       titleDefault: "Take a photo",
       titleCheckIn: "Photo for Check In",

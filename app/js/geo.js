@@ -38,6 +38,7 @@
  *  @property {number|null} radiusMetres   allowed radius that was applied
  *  @property {number}  accuracyMetres     GPS error radius
  *  @property {boolean} usingDefaultRadius true when the location had no radius
+ *  @property {boolean} requiresNote       true = a note must be collected before the photo (hybrid staff outside)
  * ============================================================================
  */
 window.GeoService = (function () {
@@ -53,6 +54,7 @@ window.GeoService = (function () {
   const CHECK_RULE = Object.freeze({
     INSIDE_OFFICE_RADIUS: "INSIDE_OFFICE_RADIUS",
     ANYWHERE: "ANYWHERE",
+    HYBRID: "HYBRID", // geo-fenced, but outside the radius is allowed with a note
   });
 
   /** Every outcome evaluateCheckEligibility() can return. */
@@ -62,6 +64,7 @@ window.GeoService = (function () {
     POOR_ACCURACY: "POOR_ACCURACY", // GPS error larger than the allowed maximum
     NO_LOCATION_CONFIGURED: "NO_LOCATION_CONFIGURED", // the office has no valid coordinates
     UNRESTRICTED: "UNRESTRICTED", // field staff, no distance rule
+    OUTSIDE_NOTE_REQUIRED: "OUTSIDE_NOTE_REQUIRED", // hybrid staff, too far away: allowed with a note
   });
 
   /** Browser GeolocationPositionError.code -> key used by config.js texts. */
@@ -100,13 +103,19 @@ window.GeoService = (function () {
     const fromLatitude = degreesToRadians(fromPoint.latitude);
     const toLatitude = degreesToRadians(toPoint.latitude);
     const latitudeDifference = toLatitude - fromLatitude;
-    const longitudeDifference = degreesToRadians(toPoint.longitude - fromPoint.longitude);
+    const longitudeDifference = degreesToRadians(
+      toPoint.longitude - fromPoint.longitude,
+    );
 
     const haversineTerm =
       Math.sin(latitudeDifference / 2) ** 2 +
-      Math.cos(fromLatitude) * Math.cos(toLatitude) * Math.sin(longitudeDifference / 2) ** 2;
+      Math.cos(fromLatitude) *
+        Math.cos(toLatitude) *
+        Math.sin(longitudeDifference / 2) ** 2;
 
-    return 2 * EARTH_RADIUS_METRES * Math.asin(Math.min(1, Math.sqrt(haversineTerm)));
+    return (
+      2 * EARTH_RADIUS_METRES * Math.asin(Math.min(1, Math.sqrt(haversineTerm)))
+    );
   }
 
   /**
@@ -120,7 +129,8 @@ window.GeoService = (function () {
       degreesToRadians(gpsFix.longitude - office.longitude) *
       EARTH_RADIUS_METRES *
       Math.cos(degreesToRadians(office.latitude));
-    const northMetres = degreesToRadians(gpsFix.latitude - office.latitude) * EARTH_RADIUS_METRES;
+    const northMetres =
+      degreesToRadians(gpsFix.latitude - office.latitude) * EARTH_RADIUS_METRES;
     return { eastMetres, northMetres };
   }
 
@@ -150,17 +160,26 @@ window.GeoService = (function () {
    * @returns {string} CHECK_RULE value
    */
   function resolveCheckRule(employeeTypeText) {
-    const normalisedType = String(employeeTypeText || "").trim().toLowerCase();
+    const normalisedType = String(employeeTypeText || "")
+      .trim()
+      .toLowerCase();
     const isListedIn = (listedTypes) =>
-      listedTypes.some((listedType) => listedType.trim().toLowerCase() === normalisedType);
+      listedTypes.some(
+        (listedType) => listedType.trim().toLowerCase() === normalisedType,
+      );
 
     if (normalisedType) {
-      if (isListedIn(staffRules.officeBasedTypes)) return CHECK_RULE.INSIDE_OFFICE_RADIUS;
+      if (isListedIn(staffRules.officeBasedTypes))
+        return CHECK_RULE.INSIDE_OFFICE_RADIUS;
       if (isListedIn(staffRules.fieldBasedTypes)) return CHECK_RULE.ANYWHERE;
+      if (isListedIn(staffRules.hybridTypes || [])) return CHECK_RULE.HYBRID;
     }
     debugWarn(
-      'Employee_Type "' + (employeeTypeText || "") + '" is empty or not listed in config.js (staffRules). ' +
-        "Using unknownTypeRule: " + staffRules.unknownTypeRule,
+      'Employee_Type "' +
+        (employeeTypeText || "") +
+        '" is empty or not listed in config.js (staffRules). ' +
+        "Using unknownTypeRule: " +
+        staffRules.unknownTypeRule,
     );
     return staffRules.unknownTypeRule;
   }
@@ -183,6 +202,7 @@ window.GeoService = (function () {
         radiusMetres: null,
         accuracyMetres: 0,
         usingDefaultRadius: false,
+        requiresNote: false,
       },
       values,
     );
@@ -205,17 +225,25 @@ window.GeoService = (function () {
    */
   function evaluateCheckEligibility({ gpsFix, office, checkRule }) {
     const accuracyMetres = Math.round(gpsFix.accuracyMetres);
+    const isHybrid = checkRule === CHECK_RULE.HYBRID;
 
     // Field staff: no distance or accuracy criteria.
     if (checkRule === CHECK_RULE.ANYWHERE) {
-      return buildVerdict({ state: VERDICT_STATE.UNRESTRICTED, allowed: true, accuracyMetres });
+      return buildVerdict({
+        state: VERDICT_STATE.UNRESTRICTED,
+        allowed: true,
+        accuracyMetres,
+      });
     }
 
     // Office staff, but the admin has not entered usable coordinates for the location.
     if (!hasValidCoordinates(office)) {
       debugGroup("GEO VERDICT: NO_LOCATION_CONFIGURED", "#d1543a", [
         ["Office", office ? office.name : "(none)"],
-        ["Coordinates", office ? office.latitude + ", " + office.longitude : "-"],
+        [
+          "Coordinates",
+          office ? office.latitude + ", " + office.longitude : "-",
+        ],
         ["Blocked", geoFence.blockWhenLocationMissing],
       ]);
       return buildVerdict({
@@ -227,7 +255,9 @@ window.GeoService = (function () {
 
     const distanceMetres = Math.round(distanceInMetres(gpsFix, office));
     const usingDefaultRadius = !(office.radiusMetres > 0);
-    const radiusMetres = usingDefaultRadius ? geoFence.defaultRadiusMetres : office.radiusMetres;
+    const radiusMetres = usingDefaultRadius
+      ? geoFence.defaultRadiusMetres
+      : office.radiusMetres;
 
     // Too much GPS uncertainty to trust the position.
     if (gpsFix.accuracyMetres > geoFence.maxGpsErrorMetres) {
@@ -245,27 +275,48 @@ window.GeoService = (function () {
       });
     }
 
-    const distanceUsedForDecision = geoFence.subtractGpsErrorFromDistance
+    // Hybrid staff are asked for a note only when they are clearly away from the office,
+    // so the GPS error is given as benefit of the doubt (geoFence.hybridSubtractGpsErrorFromDistance).
+    const subtractGpsError = isHybrid
+      ? geoFence.hybridSubtractGpsErrorFromDistance
+      : geoFence.subtractGpsErrorFromDistance;
+    const distanceUsedForDecision = subtractGpsError
       ? Math.max(0, distanceMetres - gpsFix.accuracyMetres)
       : distanceMetres;
     const isInsideFence = distanceUsedForDecision <= radiusMetres;
 
     debugGroup(
-      isInsideFence ? "GEO VERDICT: INSIDE_FENCE (button enabled)" : "GEO VERDICT: OUTSIDE_FENCE (button blocked)",
+      isInsideFence
+        ? "GEO VERDICT: INSIDE_FENCE (button enabled)"
+        : isHybrid
+          ? "GEO VERDICT: OUTSIDE_FENCE (hybrid: button enabled, note required)"
+          : "GEO VERDICT: OUTSIDE_FENCE (button blocked)",
       isInsideFence ? "#1f9d6b" : "#d1543a",
       [
         ["Office", office.name],
         ["Office position", office.latitude + ", " + office.longitude],
-        ["Your position", gpsFix.latitude.toFixed(6) + ", " + gpsFix.longitude.toFixed(6)],
+        [
+          "Your position",
+          gpsFix.latitude.toFixed(6) + ", " + gpsFix.longitude.toFixed(6),
+        ],
         ["Distance", formatDistance(distanceMetres)],
-        ["Allowed radius", formatDistance(radiusMetres) + (usingDefaultRadius ? " (DEFAULT: no radius on the location)" : "")],
+        [
+          "Allowed radius",
+          formatDistance(radiusMetres) +
+            (usingDefaultRadius ? " (DEFAULT: no radius on the location)" : ""),
+        ],
         ["GPS error", "±" + accuracyMetres + " m"],
       ],
     );
 
     return buildVerdict({
-      state: isInsideFence ? VERDICT_STATE.INSIDE_FENCE : VERDICT_STATE.OUTSIDE_FENCE,
-      allowed: isInsideFence,
+      state: isInsideFence
+        ? VERDICT_STATE.INSIDE_FENCE
+        : isHybrid
+          ? VERDICT_STATE.OUTSIDE_NOTE_REQUIRED
+          : VERDICT_STATE.OUTSIDE_FENCE,
+      allowed: isInsideFence || isHybrid,
+      requiresNote: !isInsideFence && isHybrid,
       distanceMetres,
       radiusMetres,
       accuracyMetres,
@@ -300,13 +351,19 @@ window.GeoService = (function () {
   function describeGeolocationError(browserError) {
     if (browserError && browserError.reasonKey) return browserError;
     return {
-      reasonKey: GEOLOCATION_REASON_BY_ERROR_CODE[browserError && browserError.code] || "unknown",
+      reasonKey:
+        GEOLOCATION_REASON_BY_ERROR_CODE[browserError && browserError.code] ||
+        "unknown",
     };
   }
 
   /** Options handed to the browser for every GPS request. */
   function buildPositionOptions() {
-    return { enableHighAccuracy: true, timeout: geoFence.gpsTimeoutMs, maximumAge: 0 };
+    return {
+      enableHighAccuracy: true,
+      timeout: geoFence.gpsTimeoutMs,
+      maximumAge: 0,
+    };
   }
 
   /**
@@ -322,9 +379,15 @@ window.GeoService = (function () {
    */
   function getFreshPosition() {
     // Use the cached watch fix when it is recent enough.
-    if (lastWatchedFix && (Date.now() - lastWatchedFix.timestamp) <= PUNCH_MAX_AGE_MS) {
+    if (
+      lastWatchedFix &&
+      Date.now() - lastWatchedFix.timestamp <= PUNCH_MAX_AGE_MS
+    ) {
       debugGroup("GPS PUNCH FIX (from watch)", "#c8973f", [
-        ["Age", Math.round((Date.now() - lastWatchedFix.timestamp) / 1000) + " s ago"],
+        [
+          "Age",
+          Math.round((Date.now() - lastWatchedFix.timestamp) / 1000) + " s ago",
+        ],
         ["Latitude", lastWatchedFix.latitude.toFixed(6)],
         ["Longitude", lastWatchedFix.longitude.toFixed(6)],
         ["GPS error", "±" + Math.round(lastWatchedFix.accuracyMetres) + " m"],
@@ -333,7 +396,9 @@ window.GeoService = (function () {
     }
 
     // No recent cached fix — ask the hardware directly.
-    debugGroup("GPS PUNCH FIX (fresh read)", "#c8973f", [["Reason", "No recent watch fix; calling getCurrentPosition"]]);
+    debugGroup("GPS PUNCH FIX (fresh read)", "#c8973f", [
+      ["Reason", "No recent watch fix; calling getCurrentPosition"],
+    ]);
     return new Promise((resolve, reject) => {
       if (!navigator.geolocation) return reject({ reasonKey: "notSupported" });
       navigator.geolocation.getCurrentPosition(
@@ -360,16 +425,31 @@ window.GeoService = (function () {
         ["Latitude", gpsFix.latitude.toFixed(6)],
         ["Longitude", gpsFix.longitude.toFixed(6)],
         ["GPS error", "±" + Math.round(gpsFix.accuracyMetres) + " m"],
-        ["Maps link", "https://maps.google.com/?q=" + gpsFix.latitude + "," + gpsFix.longitude],
+        [
+          "Maps link",
+          "https://maps.google.com/?q=" +
+            gpsFix.latitude +
+            "," +
+            gpsFix.longitude,
+        ],
       ]);
       onFix(gpsFix);
     };
-    const handleError = (browserError) => onError(describeGeolocationError(browserError));
+    const handleError = (browserError) =>
+      onError(describeGeolocationError(browserError));
 
     if (geoFence.keepWatchingPosition) {
-      activeWatchId = navigator.geolocation.watchPosition(handleSuccess, handleError, buildPositionOptions());
+      activeWatchId = navigator.geolocation.watchPosition(
+        handleSuccess,
+        handleError,
+        buildPositionOptions(),
+      );
     } else {
-      navigator.geolocation.getCurrentPosition(handleSuccess, handleError, buildPositionOptions());
+      navigator.geolocation.getCurrentPosition(
+        handleSuccess,
+        handleError,
+        buildPositionOptions(),
+      );
     }
   }
 

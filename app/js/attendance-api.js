@@ -36,11 +36,31 @@
 window.AttendanceApi = (function () {
   "use strict";
 
-  const { creator, fieldNames, attendanceStatus, attendanceFormats } = window.AppConfig;
-  const { readRecords, getAppLinkName, assertSuccess, describeError, isNoRecordsResponse } = window.CreatorApi;
+  const { creator, fieldNames, attendanceStatus, attendanceFormats } =
+    window.AppConfig;
+  const {
+    readRecords,
+    getAppLinkName,
+    assertSuccess,
+    describeError,
+    isNoRecordsResponse,
+  } = window.CreatorApi;
 
   const attendanceFields = fieldNames.attendance;
-  const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const MONTH_NAMES = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
 
   /* ==========================================================================
    * 1. Formatting values the way Creator expects them
@@ -87,7 +107,9 @@ window.AttendanceApi = (function () {
    * @returns {number|null} null when the text cannot be understood
    */
   function parseSecondsSinceMidnight(timeText) {
-    const match = /^\s*(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?\s*$/.exec(String(timeText || ""));
+    const match = /^\s*(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?\s*$/.exec(
+      String(timeText || ""),
+    );
     if (!match) return null;
     let hours = parseInt(match[1], 10);
     const minutes = parseInt(match[2], 10);
@@ -106,8 +128,10 @@ window.AttendanceApi = (function () {
   function formatDuration(totalSeconds) {
     const safeSeconds = Math.max(0, Math.round(totalSeconds));
     return (
-      padTwoDigits(Math.floor(safeSeconds / 3600)) + ":" +
-      padTwoDigits(Math.floor((safeSeconds % 3600) / 60)) + ":" +
+      padTwoDigits(Math.floor(safeSeconds / 3600)) +
+      ":" +
+      padTwoDigits(Math.floor((safeSeconds % 3600) / 60)) +
+      ":" +
       padTwoDigits(safeSeconds % 60)
     );
   }
@@ -122,15 +146,26 @@ window.AttendanceApi = (function () {
     const latitudeText = gpsFix.latitude.toFixed(6);
     const longitudeText = gpsFix.longitude.toFixed(6);
     return (
-      latitudeText + ", " + longitudeText +
-      " (accuracy " + Math.round(gpsFix.accuracyMetres) + " m)\n" +
-      "https://www.google.com/maps?q=" + latitudeText + "," + longitudeText
+      latitudeText +
+      ", " +
+      longitudeText +
+      " (accuracy " +
+      Math.round(gpsFix.accuracyMetres) +
+      " m)\n" +
+      "https://www.google.com/maps?q=" +
+      latitudeText +
+      "," +
+      longitudeText
     );
   }
 
   /** Writes one line to the console. */
   function logCall(message, details) {
-    if (window.AppConfig.debug.logToConsole) console.log("[Attendance API] " + message, details === undefined ? "" : details);
+    if (window.AppConfig.debug.logToConsole)
+      console.log(
+        "[Attendance API] " + message,
+        details === undefined ? "" : details,
+      );
   }
 
   /* ==========================================================================
@@ -157,8 +192,13 @@ window.AttendanceApi = (function () {
    */
   function isAttendanceNoRecordsError(error) {
     if (!error) return false;
-    if (typeof isNoRecordsResponse === "function" && isNoRecordsResponse(error)) return true;
-    if (typeof window.CreatorApi?.isNoRecordsResponse === "function" && window.CreatorApi.isNoRecordsResponse(error)) return true;
+    if (typeof isNoRecordsResponse === "function" && isNoRecordsResponse(error))
+      return true;
+    if (
+      typeof window.CreatorApi?.isNoRecordsResponse === "function" &&
+      window.CreatorApi.isNoRecordsResponse(error)
+    )
+      return true;
 
     const httpStatus = Number(error.status || error.statusCode);
     if (httpStatus === 400) return true;
@@ -169,7 +209,9 @@ window.AttendanceApi = (function () {
       typeof error.responseText === "string" ? error.responseText : "",
       typeof error.response === "string" ? error.response : "",
       String(error),
-    ].join(" ").toLowerCase();
+    ]
+      .join(" ")
+      .toLowerCase();
 
     return (
       rawText.includes("no records found") ||
@@ -193,17 +235,31 @@ window.AttendanceApi = (function () {
       const records = await readRecords({
         reportName: creator.reports.attendance,
         criteria:
-          "(" + attendanceFields.employee + " == " + employeeRecordId +
-          " && " + attendanceFields.date + ' == "' + formatDate(new Date()) + '")',
+          "(" +
+          attendanceFields.employee +
+          " == " +
+          employeeRecordId +
+          " && " +
+          attendanceFields.date +
+          ' == "' +
+          formatDate(new Date()) +
+          '")',
         fieldLinkNames: Object.values(attendanceFields),
       });
       const safeRecords = Array.isArray(records) ? records : [];
       logCall("Read today's records: " + safeRecords.length);
-      return safeRecords.sort((first, second) => compareRecordIds(first.ID, second.ID));
+      return safeRecords.sort((first, second) =>
+        compareRecordIds(first.ID, second.ID),
+      );
     } catch (error) {
-      logCall("fetchTodayRecords encountered: " + (error ? (error.message || JSON.stringify(error)) : ""));
+      logCall(
+        "fetchTodayRecords encountered: " +
+          (error ? error.message || JSON.stringify(error) : ""),
+      );
       if (isAttendanceNoRecordsError(error)) {
-        logCall("No attendance records found for today (or 400 response). Returning [] to allow Check-In.");
+        logCall(
+          "No attendance records found for today (or 400 response). Returning [] to allow Check-In.",
+        );
         return [];
       }
       throw error;
@@ -219,16 +275,21 @@ window.AttendanceApi = (function () {
    * @param {Object} input
    * @param {string} input.employeeRecordId
    * @param {{latitude:number, longitude:number, accuracyMetres:number}|null} input.gpsFix
+   * @param {string} [input.note]  reason given by Hybrid staff outside the office; saved to Check_in_Notes ("" = none)
    * @returns {Promise<string>} ID of the new record
    */
-  async function saveCheckIn({ employeeRecordId, gpsFix }) {
+  async function saveCheckIn({ employeeRecordId, gpsFix, note }) {
     const now = new Date();
     const recordData = {};
     recordData[attendanceFields.employee] = employeeRecordId;
     recordData[attendanceFields.date] = formatDate(now);
     recordData[attendanceFields.checkInTime] = formatTime(now);
     recordData[attendanceFields.status] = attendanceStatus.checkIn;
-    if (gpsFix) recordData[attendanceFields.checkInLocation] = describeLocationText(gpsFix);
+    if (gpsFix)
+      recordData[attendanceFields.checkInLocation] =
+        describeLocationText(gpsFix);
+    if (note && attendanceFields.checkInNotes)
+      recordData[attendanceFields.checkInNotes] = note;
 
     logCall("addRecords -> " + creator.forms.attendance, recordData);
     let response;
@@ -253,24 +314,41 @@ window.AttendanceApi = (function () {
    * @param {Object} input
    * @param {Object} input.openRecord   the Attendance_Sheet record being closed
    * @param {{latitude:number, longitude:number, accuracyMetres:number}|null} input.gpsFix
+   * @param {string} [input.note]  reason given by Hybrid staff outside the office; saved to Check_Out_Notes
    * @returns {Promise<string>} ID of the updated record
    */
-  async function saveCheckOut({ openRecord, gpsFix }) {
+  async function saveCheckOut({ openRecord, gpsFix, note }) {
     const now = new Date();
     const recordData = {};
     recordData[attendanceFields.checkOutTime] = formatTime(now);
     recordData[attendanceFields.status] = attendanceStatus.checkOut;
-    if (gpsFix) recordData[attendanceFields.checkOutLocation] = describeLocationText(gpsFix);
+    if (gpsFix)
+      recordData[attendanceFields.checkOutLocation] =
+        describeLocationText(gpsFix);
+    if (note && attendanceFields.checkOutNotes)
+      recordData[attendanceFields.checkOutNotes] = note;
 
-    const checkInSeconds = parseSecondsSinceMidnight(window.CreatorApi.lookupDisplayText(openRecord[attendanceFields.checkInTime]));
-    const nowSeconds = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+    const checkInSeconds = parseSecondsSinceMidnight(
+      window.CreatorApi.lookupDisplayText(
+        openRecord[attendanceFields.checkInTime],
+      ),
+    );
+    const nowSeconds =
+      now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
     if (checkInSeconds !== null && nowSeconds >= checkInSeconds) {
       const workedText = formatDuration(nowSeconds - checkInSeconds);
       recordData[attendanceFields.workingHours] = workedText;
-      if (attendanceFields.totalHours) recordData[attendanceFields.totalHours] = workedText;
+      if (attendanceFields.totalHours)
+        recordData[attendanceFields.totalHours] = workedText;
     }
 
-    logCall("updateRecordById -> " + creator.reports.attendance + " #" + openRecord.ID, recordData);
+    logCall(
+      "updateRecordById -> " +
+        creator.reports.attendance +
+        " #" +
+        openRecord.ID,
+      recordData,
+    );
     let response;
     try {
       response = await ZOHO.CREATOR.DATA.updateRecordById({
@@ -296,10 +374,17 @@ window.AttendanceApi = (function () {
    * @returns {Promise<Object>}
    */
   async function uploadPhoto({ punchType, recordId, photoFile }) {
-    const imageFieldName = punchType === "checkIn" ? attendanceFields.checkInImage : attendanceFields.checkOutImage;
-    if (!imageFieldName || !recordId) throw new Error("Photo field name or record ID is missing.");
+    const imageFieldName =
+      punchType === "checkIn"
+        ? attendanceFields.checkInImage
+        : attendanceFields.checkOutImage;
+    if (!imageFieldName || !recordId)
+      throw new Error("Photo field name or record ID is missing.");
 
-    logCall("uploadFile -> " + imageFieldName + " of #" + recordId, photoFile && photoFile.size + " bytes");
+    logCall(
+      "uploadFile -> " + imageFieldName + " of #" + recordId,
+      photoFile && photoFile.size + " bytes",
+    );
     const response = await ZOHO.CREATOR.FILE.uploadFile({
       app_name: getAppLinkName(),
       report_name: creator.reports.attendance,
@@ -311,5 +396,11 @@ window.AttendanceApi = (function () {
     return assertSuccess(response, "Upload photo");
   }
 
-  return Object.freeze({ fetchTodayRecords, saveCheckIn, saveCheckOut, uploadPhoto, describeLocationText });
+  return Object.freeze({
+    fetchTodayRecords,
+    saveCheckIn,
+    saveCheckOut,
+    uploadPhoto,
+    describeLocationText,
+  });
 })();

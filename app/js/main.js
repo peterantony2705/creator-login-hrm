@@ -18,14 +18,15 @@
  *     7. Every GPS update re-runs the decision and enables / disables the button.
  *
  *  FLOW B - the person presses Check In / Check Out (handlePunchClick)
- *     1. Photo dialog opens (when required in config.js). Cancel = nothing is saved.
- *     2. Office-Based: reload the location, so a radius changed a minute ago is respected.
- *     3. Read a brand-new GPS position and run the decision again.
- *     4. Blocked  -> show the reason and stop.
- *     5. Allowed  -> Attendance_Sheet: Check In adds a record, Check Out updates the open one
- *                    (time, status, working hours, location) through attendance-api.js.
- *     6. Upload the photo to that record (Check_in_Image / Check_Out_Image1).
- *     7. Reload today's records and update the screen.
+ *     1. Office-Based / Hybrid: reload the location, so a radius changed a minute ago is respected.
+ *     2. Read a brand-new GPS position and run the decision again.
+ *     3. Blocked  -> show the reason and stop.
+ *     4. Hybrid outside the office: note dialog (15-500 characters). Cancel = nothing is saved.
+ *     5. Photo dialog opens (when required in config.js). Cancel = nothing is saved.
+ *     6. Allowed  -> Attendance_Sheet: Check In adds a record, Check Out updates the open one
+ *                    (time, status, working hours, location, note) through attendance-api.js.
+ *     7. Upload the photo to that record (Check_in_Image / Check_Out_Image1).
+ *     8. Reload today's records and update the screen.
  * ============================================================================
  */
 (function () {
@@ -45,6 +46,7 @@
     { globalName: "AttendanceApi", fileName: "js/attendance-api.js" },
     { globalName: "UiView", fileName: "js/ui.js" },
     { globalName: "CameraCapture", fileName: "js/camera.js" },
+    { globalName: "NoteCapture", fileName: "js/note.js" },
   ];
 
   /**
@@ -53,11 +55,15 @@
    * @param {string[]} missingFileNames
    */
   function showMissingFilesMessage(missingFileNames) {
-    const configuredText = window.AppConfig && window.AppConfig.text.bootFailure;
-    const title = configuredText ? configuredText.title : "Widget files missing";
-    const message = (configuredText
-      ? configuredText.message
-      : "These files did not load: {files}. Check that every file of the widget zip was uploaded, then reload."
+    const configuredText =
+      window.AppConfig && window.AppConfig.text.bootFailure;
+    const title = configuredText
+      ? configuredText.title
+      : "Widget files missing";
+    const message = (
+      configuredText
+        ? configuredText.message
+        : "These files did not load: {files}. Check that every file of the widget zip was uploaded, then reload."
     ).replace("{files}", missingFileNames.join(", "));
 
     document.getElementById("loadingView").hidden = true;
@@ -66,9 +72,9 @@
     document.getElementById("errorView").hidden = false;
   }
 
-  const missingFileNames = REQUIRED_MODULES.filter((requiredModule) => !window[requiredModule.globalName]).map(
-    (requiredModule) => requiredModule.fileName,
-  );
+  const missingFileNames = REQUIRED_MODULES.filter(
+    (requiredModule) => !window[requiredModule.globalName],
+  ).map((requiredModule) => requiredModule.fileName);
   if (missingFileNames.length) {
     showMissingFilesMessage(missingFileNames);
     return;
@@ -78,12 +84,23 @@
    * 1. SHORTCUTS TO THE MODULES
    * ========================================================================== */
 
-  const { fieldNames, attendanceStatus, staffRules, photo: photoRules, text: uiText, creator } = window.AppConfig;
+  const {
+    fieldNames,
+    attendanceStatus,
+    staffRules,
+    photo: photoRules,
+    text: uiText,
+    creator,
+    leave: leaveSettings,
+  } = window.AppConfig;
   const { formatTemplate, formatDistance } = window.AppUtils;
   const { CHECK_RULE, VERDICT_STATE } = window.GeoService;
 
   /** The two things the big button can do. The same words are keys in config.js texts. */
-  const PUNCH_TYPE = Object.freeze({ CHECK_IN: "checkIn", CHECK_OUT: "checkOut" });
+  const PUNCH_TYPE = Object.freeze({
+    CHECK_IN: "checkIn",
+    CHECK_OUT: "checkOut",
+  });
 
   /**
    * How each decision of geo.js is shown:
@@ -92,10 +109,31 @@
    *   tone         colour of the location card
    */
   const VERDICT_PRESENTATION = {
-    [VERDICT_STATE.INSIDE_FENCE]: { cardTextKey: "insideFence", hintTextKey: "ready", tone: "ok" },
-    [VERDICT_STATE.UNRESTRICTED]: { cardTextKey: "unrestricted", hintTextKey: "readyUnrestricted", tone: "ok" },
-    [VERDICT_STATE.OUTSIDE_FENCE]: { cardTextKey: "outsideFence", hintTextKey: "outsideFence", tone: "blocked" },
-    [VERDICT_STATE.POOR_ACCURACY]: { cardTextKey: "poorAccuracy", hintTextKey: "poorAccuracy", tone: "warning" },
+    [VERDICT_STATE.INSIDE_FENCE]: {
+      cardTextKey: "insideFence",
+      hintTextKey: "ready",
+      tone: "ok",
+    },
+    [VERDICT_STATE.UNRESTRICTED]: {
+      cardTextKey: "unrestricted",
+      hintTextKey: "readyUnrestricted",
+      tone: "ok",
+    },
+    [VERDICT_STATE.OUTSIDE_FENCE]: {
+      cardTextKey: "outsideFence",
+      hintTextKey: "outsideFence",
+      tone: "blocked",
+    },
+    [VERDICT_STATE.OUTSIDE_NOTE_REQUIRED]: {
+      cardTextKey: "hybridOutside",
+      hintTextKey: "hybridOutside",
+      tone: "warning",
+    },
+    [VERDICT_STATE.POOR_ACCURACY]: {
+      cardTextKey: "poorAccuracy",
+      hintTextKey: "poorAccuracy",
+      tone: "warning",
+    },
     [VERDICT_STATE.NO_LOCATION_CONFIGURED]: {
       cardTextKey: "noLocationConfigured",
       hintTextKey: "noLocationConfigured",
@@ -146,12 +184,21 @@
   function parseWorkingSeconds(workingHoursText) {
     const parts = String(workingHoursText || "").split(":");
     if (parts.length !== 3) return 0;
-    return (Number(parts[0]) || 0) * 3600 + (Number(parts[1]) || 0) * 60 + (Number(parts[2]) || 0);
+    return (
+      (Number(parts[0]) || 0) * 3600 +
+      (Number(parts[1]) || 0) * 60 +
+      (Number(parts[2]) || 0)
+    );
   }
 
   /** @param {number} totalSeconds @returns {string} e.g. "04h 30m" */
   function formatHoursAndMinutes(totalSeconds) {
-    return padTwoDigits(Math.floor(totalSeconds / 3600)) + "h " + padTwoDigits(Math.floor((totalSeconds % 3600) / 60)) + "m";
+    return (
+      padTwoDigits(Math.floor(totalSeconds / 3600)) +
+      "h " +
+      padTwoDigits(Math.floor((totalSeconds % 3600) / 60)) +
+      "m"
+    );
   }
 
   /** @returns {Object|null} the newest attendance record of today */
@@ -166,13 +213,22 @@
    */
   function getNextPunchType() {
     const latestRecord = getLatestAttendanceRecord();
-    const isSessionOpen = latestRecord && latestRecord[fieldNames.attendance.status] === attendanceStatus.checkIn;
+    const isSessionOpen =
+      latestRecord &&
+      latestRecord[fieldNames.attendance.status] === attendanceStatus.checkIn;
     return isSessionOpen ? PUNCH_TYPE.CHECK_OUT : PUNCH_TYPE.CHECK_IN;
+  }
+
+  /** @returns {boolean} true for Office-Based and Hybrid staff (they have an assigned office) */
+  function usesOfficeLocation() {
+    return appState.checkRule !== CHECK_RULE.ANYWHERE;
   }
 
   /** @returns {string} name of the location for messages */
   function getLocationDisplayName() {
-    return appState.assignedLocation ? appState.assignedLocation.name : appState.requestedLocationName;
+    return appState.assignedLocation
+      ? appState.assignedLocation.name
+      : appState.requestedLocationName;
   }
 
   /**
@@ -181,7 +237,10 @@
    * @returns {boolean}
    */
   function canProceedWithoutGpsFix() {
-    return appState.checkRule === CHECK_RULE.ANYWHERE && !staffRules.fieldStaffMustShareLocation;
+    return (
+      appState.checkRule === CHECK_RULE.ANYWHERE &&
+      !staffRules.fieldStaffMustShareLocation
+    );
   }
 
   /**
@@ -200,7 +259,8 @@
    */
   function describeFailure(error) {
     if (error && error.reasonKey) {
-      return (uiText.geoCard[error.reasonKey] || uiText.geoCard.unknown).message;
+      return (uiText.geoCard[error.reasonKey] || uiText.geoCard.unknown)
+        .message;
     }
     return window.CreatorApi.describeError(error);
   }
@@ -234,8 +294,12 @@
     return {
       tone: presentation.tone,
       title: formatTemplate(cardText.title, placeholderValues),
-      message: formatTemplate(cardText.message, placeholderValues) + defaultRadiusNote,
-      hint: formatTemplate(uiText.punchHint[presentation.hintTextKey], placeholderValues),
+      message:
+        formatTemplate(cardText.message, placeholderValues) + defaultRadiusNote,
+      hint: formatTemplate(
+        uiText.punchHint[presentation.hintTextKey],
+        placeholderValues,
+      ),
     };
   }
 
@@ -249,7 +313,9 @@
     if (appState.isSubmitting) return uiText.punchHint.working;
     if (appState.gpsError) {
       return formatTemplate(
-        canProceedWithoutGpsFix() ? uiText.punchHint.readyWithoutLocation : uiText.punchHint.locationNeeded,
+        canProceedWithoutGpsFix()
+          ? uiText.punchHint.readyWithoutLocation
+          : uiText.punchHint.locationNeeded,
         verbPlaceholder,
       );
     }
@@ -276,21 +342,29 @@
   function renderAttendanceSection() {
     const latestRecord = getLatestAttendanceRecord();
     const attendanceFields = fieldNames.attendance;
-    const latestStatus = latestRecord ? latestRecord[attendanceFields.status] : "";
+    const latestStatus = latestRecord
+      ? latestRecord[attendanceFields.status]
+      : "";
 
     if (latestStatus === attendanceStatus.checkIn) {
       window.UiView.renderStatusCard({
         tone: "checkedIn",
         headline: formatTemplate(uiText.statusCard.checkedIn, {
-          time: window.CreatorApi.lookupDisplayText(latestRecord[attendanceFields.checkInTime]),
+          time: window.CreatorApi.lookupDisplayText(
+            latestRecord[attendanceFields.checkInTime],
+          ),
         }),
-        detail: formatTemplate(uiText.statusCard.sessionNumber, { number: appState.todayAttendance.length }),
+        detail: formatTemplate(uiText.statusCard.sessionNumber, {
+          number: appState.todayAttendance.length,
+        }),
       });
     } else if (latestStatus === attendanceStatus.checkOut) {
       window.UiView.renderStatusCard({
         tone: "checkedOut",
         headline: formatTemplate(uiText.statusCard.lastCheckedOut, {
-          time: window.CreatorApi.lookupDisplayText(latestRecord[attendanceFields.checkOutTime]),
+          time: window.CreatorApi.lookupDisplayText(
+            latestRecord[attendanceFields.checkOutTime],
+          ),
         }),
         detail: "",
       });
@@ -303,22 +377,36 @@
     }
 
     let totalWorkedSeconds = 0;
-    const timelineSessions = appState.todayAttendance.map((attendanceRecord) => {
-      const sessionSeconds = parseWorkingSeconds(attendanceRecord[attendanceFields.workingHours]);
-      totalWorkedSeconds += sessionSeconds;
-      return {
-        checkInText: window.CreatorApi.lookupDisplayText(attendanceRecord[attendanceFields.checkInTime]),
-        checkOutText: window.CreatorApi.lookupDisplayText(attendanceRecord[attendanceFields.checkOutTime]),
-        durationText: sessionSeconds ? formatHoursAndMinutes(sessionSeconds) : "",
-        isOpen: attendanceRecord[attendanceFields.status] === attendanceStatus.checkIn,
-      };
-    });
+    const timelineSessions = appState.todayAttendance.map(
+      (attendanceRecord) => {
+        const sessionSeconds = parseWorkingSeconds(
+          attendanceRecord[attendanceFields.workingHours],
+        );
+        totalWorkedSeconds += sessionSeconds;
+        return {
+          checkInText: window.CreatorApi.lookupDisplayText(
+            attendanceRecord[attendanceFields.checkInTime],
+          ),
+          checkOutText: window.CreatorApi.lookupDisplayText(
+            attendanceRecord[attendanceFields.checkOutTime],
+          ),
+          durationText: sessionSeconds
+            ? formatHoursAndMinutes(sessionSeconds)
+            : "",
+          isOpen:
+            attendanceRecord[attendanceFields.status] ===
+            attendanceStatus.checkIn,
+        };
+      },
+    );
 
     window.UiView.renderTodayTimeline(timelineSessions);
     window.UiView.renderTodaySummary({
       sessionCount: appState.todayAttendance.length,
       workedText: formatHoursAndMinutes(totalWorkedSeconds),
-      distanceText: appState.geoVerdict ? formatDistance(appState.geoVerdict.distanceMetres) : "—",
+      distanceText: appState.geoVerdict
+        ? formatDistance(appState.geoVerdict.distanceMetres)
+        : "—",
     });
     renderPunchButton();
   }
@@ -326,11 +414,19 @@
   /** Draws the pill in the header (location name and radius, or "Field staff"). */
   function renderLocationChip() {
     if (appState.checkRule === CHECK_RULE.ANYWHERE) {
-      window.UiView.setLocationChip(uiText.chip.fieldStaffName, uiText.chip.fieldStaffRadius);
+      window.UiView.setLocationChip(
+        uiText.chip.fieldStaffName,
+        uiText.chip.fieldStaffRadius,
+      );
       return;
     }
-    const radiusMetres = appState.geoVerdict ? appState.geoVerdict.radiusMetres : null;
-    window.UiView.setLocationChip(getLocationDisplayName(), radiusMetres ? formatDistance(radiusMetres) : "");
+    const radiusMetres = appState.geoVerdict
+      ? appState.geoVerdict.radiusMetres
+      : null;
+    window.UiView.setLocationChip(
+      getLocationDisplayName(),
+      radiusMetres ? formatDistance(radiusMetres) : "",
+    );
   }
 
   /**
@@ -338,8 +434,11 @@
    * @returns {boolean}
    */
   function isDebugPanelRequested() {
-    const debugValue = window.CreatorApi.getPageParameter("debugPanel").toLowerCase();
-    return debugValue !== "" && !["0", "false", "no", "off"].includes(debugValue);
+    const debugValue =
+      window.CreatorApi.getPageParameter("debugPanel").toLowerCase();
+    return (
+      debugValue !== "" && !["0", "false", "no", "off"].includes(debugValue)
+    );
   }
 
   /**
@@ -350,41 +449,83 @@
   function buildDebugReport() {
     const identity = window.CreatorApi.getEmployeeIdentity();
     const reportLines = [];
-    reportLines.push("EMPLOYEE  " + identity.email + " (from " + uiText.emailSourceLabel[identity.source] + ")");
-    reportLines.push("TYPE      " + (appState.employeeTypeText || "(empty)") + "  =>  rule " + appState.checkRule);
+    reportLines.push(
+      "EMPLOYEE  " +
+        identity.email +
+        " (from " +
+        uiText.emailSourceLabel[identity.source] +
+        ")",
+    );
+    reportLines.push(
+      "TYPE      " +
+        (appState.employeeTypeText || "(empty)") +
+        "  =>  rule " +
+        appState.checkRule,
+    );
 
-    if (appState.checkRule === CHECK_RULE.INSIDE_OFFICE_RADIUS) {
+    if (usesOfficeLocation()) {
       const location = appState.assignedLocation;
       if (location) {
-        reportLines.push("LOCATION  " + location.name + "  (record " + location.recordId + ")");
         reportLines.push(
-          "COORDS    latitude as entered=\"" + location.latitudeAsEntered + "\" => " + location.latitude +
-            "  |  longitude as entered=\"" + location.longitudeAsEntered + "\" => " + location.longitude,
+          "LOCATION  " + location.name + "  (record " + location.recordId + ")",
         );
         reportLines.push(
-          "RADIUS    as entered=" + location.radiusAsEntered + " " + location.radiusUnitAsEntered +
-            "  =>  " + (location.radiusMetres > 0 ? Math.round(location.radiusMetres) + " m" : "NOT SET"),
+          'COORDS    latitude as entered="' +
+            location.latitudeAsEntered +
+            '" => ' +
+            location.latitude +
+            '  |  longitude as entered="' +
+            location.longitudeAsEntered +
+            '" => ' +
+            location.longitude,
+        );
+        reportLines.push(
+          "RADIUS    as entered=" +
+            location.radiusAsEntered +
+            " " +
+            location.radiusUnitAsEntered +
+            "  =>  " +
+            (location.radiusMetres > 0
+              ? Math.round(location.radiusMetres) + " m"
+              : "NOT SET"),
         );
       } else {
         reportLines.push(
-          "LOCATION  no match for \"" + (appState.requestedLocationName || "(none)") + "\". Found in " +
-            creator.reports.locations + ": " + (appState.availableLocationNames.join(", ") || "(no rows)"),
+          'LOCATION  no match for "' +
+            (appState.requestedLocationName || "(none)") +
+            '". Found in ' +
+            creator.reports.locations +
+            ": " +
+            (appState.availableLocationNames.join(", ") || "(no rows)"),
         );
       }
     }
 
-    if (appState.gpsError) reportLines.push("GPS       problem: " + appState.gpsError.reasonKey);
+    if (appState.gpsError)
+      reportLines.push("GPS       problem: " + appState.gpsError.reasonKey);
     if (appState.latestGpsFix) {
       const fix = appState.latestGpsFix;
       reportLines.push(
-        "GPS       latitude=" + fix.latitude.toFixed(6) + "  longitude=" + fix.longitude.toFixed(6) +
-          "  accuracy=±" + Math.round(fix.accuracyMetres) + " m",
+        "GPS       latitude=" +
+          fix.latitude.toFixed(6) +
+          "  longitude=" +
+          fix.longitude.toFixed(6) +
+          "  accuracy=±" +
+          Math.round(fix.accuracyMetres) +
+          " m",
       );
     }
     if (appState.geoVerdict) {
       reportLines.push(
-        "DECISION  " + appState.geoVerdict.state + "  allowed=" + appState.geoVerdict.allowed +
-          "  distance=" + appState.geoVerdict.distanceMetres + " m  radius=" + appState.geoVerdict.radiusMetres + " m",
+        "DECISION  " +
+          appState.geoVerdict.state +
+          "  allowed=" +
+          appState.geoVerdict.allowed +
+          "  distance=" +
+          appState.geoVerdict.distanceMetres +
+          " m  radius=" +
+          appState.geoVerdict.radiusMetres +
+          " m",
       );
     }
     return reportLines.join("\n");
@@ -392,12 +533,17 @@
 
   /** Draws the location card, radar, header pill and debug panel, then the attendance section. */
   function renderGeoSection() {
-    const isOfficeRule = appState.checkRule === CHECK_RULE.INSIDE_OFFICE_RADIUS;
+    const isOfficeRule = usesOfficeLocation();
     window.UiView.setLocationGraphic(isOfficeRule ? "radar" : "pin");
 
     if (appState.gpsError) {
-      const errorText = uiText.geoCard[appState.gpsError.reasonKey] || uiText.geoCard.unknown;
-      window.UiView.renderGeoCard({ tone: "error", title: errorText.title, message: errorText.message });
+      const errorText =
+        uiText.geoCard[appState.gpsError.reasonKey] || uiText.geoCard.unknown;
+      window.UiView.renderGeoCard({
+        tone: "error",
+        title: errorText.title,
+        message: errorText.message,
+      });
       window.UiView.clearRadarMarker();
     } else if (!appState.geoVerdict) {
       window.UiView.renderGeoCard({
@@ -418,11 +564,18 @@
         accuracyMetres: verdict.accuracyMetres,
       });
 
-      const canDrawRadarMarker = isOfficeRule && appState.assignedLocation && appState.latestGpsFix && verdict.radiusMetres;
+      const canDrawRadarMarker =
+        isOfficeRule &&
+        appState.assignedLocation &&
+        appState.latestGpsFix &&
+        verdict.radiusMetres;
       if (canDrawRadarMarker) {
         window.UiView.renderRadarMarker(
           verdict,
-          window.GeoService.offsetFromOfficeInMetres(appState.latestGpsFix, appState.assignedLocation),
+          window.GeoService.offsetFromOfficeInMetres(
+            appState.latestGpsFix,
+            appState.assignedLocation,
+          ),
         );
       } else {
         window.UiView.clearRadarMarker();
@@ -430,7 +583,9 @@
     }
 
     renderLocationChip();
-    window.UiView.setDebugText(isDebugPanelRequested() ? buildDebugReport() : "");
+    window.UiView.setDebugText(
+      isDebugPanelRequested() ? buildDebugReport() : "",
+    );
     renderAttendanceSection();
   }
 
@@ -456,8 +611,10 @@
    * @returns {Promise<void>}
    */
   async function reloadAssignedLocation() {
-    if (appState.checkRule !== CHECK_RULE.INSIDE_OFFICE_RADIUS) return;
-    const resolved = await window.CreatorApi.resolveAssignedLocation(appState.employeeRecord);
+    if (!usesOfficeLocation()) return;
+    const resolved = await window.CreatorApi.resolveAssignedLocation(
+      appState.employeeRecord,
+    );
     appState.assignedLocation = resolved.location;
     appState.requestedLocationName = resolved.requestedName;
     appState.availableLocationNames = resolved.availableNames;
@@ -494,7 +651,8 @@
 
   /** Console trace of the button flow, so a step that did not happen is easy to spot. */
   function logStep(message) {
-    if (window.AppConfig.debug.logToConsole) console.log("[Attendance flow] " + message);
+    if (window.AppConfig.debug.logToConsole)
+      console.log("[Attendance flow] " + message);
   }
 
   /** Runs when the person presses the big button. See the FLOW B list at the top of this file. */
@@ -507,34 +665,33 @@
       const punchType = getNextPunchType();
       logStep("button pressed: " + punchType + ", rule " + appState.checkRule);
 
-      // Step 1 - photo (cancel = nothing is saved)
-      const isPhotoRequired =
-        punchType === PUNCH_TYPE.CHECK_IN ? photoRules.requiredOnCheckIn : photoRules.requiredOnCheckOut;
-      let capturedPhotoFile = null;
-      if (isPhotoRequired) {
-        capturedPhotoFile = await window.CameraCapture.open(
-          punchType === PUNCH_TYPE.CHECK_IN ? uiText.camera.titleCheckIn : uiText.camera.titleCheckOut,
-        );
-        if (!capturedPhotoFile) {
-          logStep("photo cancelled - nothing saved");
-          window.UiView.showToast(uiText.toast.photoCancelled, "error");
-          return;
-        }
-        logStep("photo taken (" + capturedPhotoFile.size + " bytes)");
-      }
-
-      // Step 2 - latest location settings (office staff)
+      // Step 1 - latest location settings (office and hybrid staff)
       await reloadAssignedLocation();
 
-      // Step 3 - brand-new GPS position and a fresh decision
+      // Step 2 - brand-new GPS position and a fresh decision
       let freshGpsFix = null;
       try {
         freshGpsFix = await window.GeoService.getFreshPosition();
       } catch (gpsFailure) {
-        logStep("GPS failed: " + (gpsFailure && gpsFailure.reasonKey ? gpsFailure.reasonKey : window.CreatorApi.describeError(gpsFailure)));
+        logStep(
+          "GPS failed: " +
+            (gpsFailure && gpsFailure.reasonKey
+              ? gpsFailure.reasonKey
+              : window.CreatorApi.describeError(gpsFailure)),
+        );
         if (!canProceedWithoutGpsFix()) throw gpsFailure;
       }
-      logStep("GPS fix " + (freshGpsFix ? freshGpsFix.latitude.toFixed(5) + "," + freshGpsFix.longitude.toFixed(5) + " +/-" + Math.round(freshGpsFix.accuracyMetres) + " m" : "none"));
+      logStep(
+        "GPS fix " +
+          (freshGpsFix
+            ? freshGpsFix.latitude.toFixed(5) +
+              "," +
+              freshGpsFix.longitude.toFixed(5) +
+              " +/-" +
+              Math.round(freshGpsFix.accuracyMetres) +
+              " m"
+            : "none"),
+      );
 
       let verdict = null;
       if (freshGpsFix) {
@@ -549,38 +706,97 @@
         renderGeoSection();
       }
 
-      // Step 4 - blocked
+      // Step 3 - blocked (nothing is asked from the person, so no photo is wasted)
       if (verdict && !verdict.allowed) {
         logStep("blocked by rule: " + verdict.state);
-        window.UiView.showToast(describeVerdict(verdict, punchType).message, "error");
+        window.UiView.showToast(
+          describeVerdict(verdict, punchType).message,
+          "error",
+        );
         return;
       }
 
-      // Step 5 - save to the Attendance module (check-in adds a record, check-out updates the open one)
+      // Step 4 - note (hybrid staff outside the office only; cancel = nothing is saved)
+      let noteText = "";
+      if (verdict && verdict.requiresNote) {
+        noteText = await window.NoteCapture.open({
+          title:
+            punchType === PUNCH_TYPE.CHECK_IN
+              ? uiText.note.titleCheckIn
+              : uiText.note.titleCheckOut,
+          intro: formatTemplate(uiText.note.intro, {
+            office: getLocationDisplayName() || "your office",
+          }),
+        });
+        if (noteText === null) {
+          logStep("note cancelled - nothing saved");
+          window.UiView.showToast(uiText.toast.noteCancelled, "error");
+          return;
+        }
+        logStep("note added (" + noteText.length + " characters)");
+      }
+
+      // Step 5 - photo (cancel = nothing is saved)
+      const isPhotoRequired =
+        punchType === PUNCH_TYPE.CHECK_IN
+          ? photoRules.requiredOnCheckIn
+          : photoRules.requiredOnCheckOut;
+      let capturedPhotoFile = null;
+      if (isPhotoRequired) {
+        capturedPhotoFile = await window.CameraCapture.open(
+          punchType === PUNCH_TYPE.CHECK_IN
+            ? uiText.camera.titleCheckIn
+            : uiText.camera.titleCheckOut,
+        );
+        if (!capturedPhotoFile) {
+          logStep("photo cancelled - nothing saved");
+          window.UiView.showToast(uiText.toast.photoCancelled, "error");
+          return;
+        }
+        logStep("photo taken (" + capturedPhotoFile.size + " bytes)");
+      }
+
+      // Step 6 - save to the Attendance module (check-in adds a record, check-out updates the open one)
       logStep("saving to Attendance_Sheet");
       const openRecord = getLatestAttendanceRecord();
       const savedRecordId =
         punchType === PUNCH_TYPE.CHECK_IN
-          ? await window.AttendanceApi.saveCheckIn({ employeeRecordId: appState.employeeRecord.ID, gpsFix: freshGpsFix })
-          : await window.AttendanceApi.saveCheckOut({ openRecord, gpsFix: freshGpsFix });
+          ? await window.AttendanceApi.saveCheckIn({
+              employeeRecordId: appState.employeeRecord.ID,
+              gpsFix: freshGpsFix,
+              note: noteText,
+            })
+          : await window.AttendanceApi.saveCheckOut({
+              openRecord,
+              gpsFix: freshGpsFix,
+              note: noteText,
+            });
       logStep("saved record " + savedRecordId);
 
-      // Step 6 - attach the photo (a failure here must not hide that the check-in itself was saved)
+      // Step 7 - attach the photo (a failure here must not hide that the check-in itself was saved)
       let isPhotoUploadFailed = false;
       if (capturedPhotoFile) {
         try {
-          await window.AttendanceApi.uploadPhoto({ punchType, recordId: savedRecordId, photoFile: capturedPhotoFile });
+          await window.AttendanceApi.uploadPhoto({
+            punchType,
+            recordId: savedRecordId,
+            photoFile: capturedPhotoFile,
+          });
         } catch (uploadError) {
           isPhotoUploadFailed = true;
           console.error(uploadError);
         }
       }
 
-      // Step 7 - refresh the screen
-      appState.todayAttendance = await window.AttendanceApi.fetchTodayRecords(appState.employeeRecord.ID);
+      // Step 8 - refresh the screen
+      appState.todayAttendance = await window.AttendanceApi.fetchTodayRecords(
+        appState.employeeRecord.ID,
+      );
       renderAttendanceSection();
       window.UiView.showToast(
-        isPhotoUploadFailed ? uiText.toast.photoUploadFailed : uiText.toast[punchType],
+        isPhotoUploadFailed
+          ? uiText.toast.photoUploadFailed
+          : uiText.toast[punchType],
         isPhotoUploadFailed ? "error" : "success",
       );
     } catch (error) {
@@ -596,6 +812,18 @@
    * 8. FLOW A - START-UP
    * ========================================================================== */
 
+  /** Apply Leave button: only redirects. Super admins (matched by Creator login email) get their own link. */
+  function handleLeaveClick() {
+    const loginEmail = window.CreatorApi.getLoginEmail().toLowerCase();
+    const isSuperAdmin = leaveSettings.superAdminEmails.some(
+      (adminEmail) => adminEmail.trim().toLowerCase() === loginEmail,
+    );
+    window.CreatorApi.openUrlInParentWindow(
+      isSuperAdmin ? leaveSettings.superAdminUrl : leaveSettings.regularUrl,
+      leaveSettings.openIn,
+    );
+  }
+
   /**
    * Builds the profile shown in the header.
    * @param {Object} employeeRecord
@@ -608,12 +836,17 @@
     const fullName = (firstName + " " + lastName).trim();
 
     return {
-      initials: ((firstName[0] || "") + (lastName[0] || "")).toUpperCase() || "?",
+      initials:
+        ((firstName[0] || "") + (lastName[0] || "")).toUpperCase() || "?",
       displayName: employeeRecord[employeeFields.preferredName] || fullName,
       details: [
         employeeRecord[employeeFields.employeeCode],
-        window.CreatorApi.lookupDisplayText(employeeRecord[employeeFields.designation]),
-        window.CreatorApi.lookupDisplayText(employeeRecord[employeeFields.department]),
+        window.CreatorApi.lookupDisplayText(
+          employeeRecord[employeeFields.designation],
+        ),
+        window.CreatorApi.lookupDisplayText(
+          employeeRecord[employeeFields.department],
+        ),
       ]
         .filter(Boolean)
         .join(" · "),
@@ -642,14 +875,23 @@
       }
 
       appState.employeeRecord = employeeRecord;
-      appState.employeeTypeText = window.CreatorApi.lookupDisplayText(employeeRecord[fieldNames.employee.employeeType]);
-      appState.checkRule = window.GeoService.resolveCheckRule(appState.employeeTypeText);
+      appState.employeeTypeText = window.CreatorApi.lookupDisplayText(
+        employeeRecord[fieldNames.employee.employeeType],
+      );
+      appState.checkRule = window.GeoService.resolveCheckRule(
+        appState.employeeTypeText,
+      );
 
       window.UiView.renderEmployeeProfile(buildProfile(employeeRecord));
       try {
-        appState.todayAttendance = await window.AttendanceApi.fetchTodayRecords(employeeRecord.ID);
+        appState.todayAttendance = await window.AttendanceApi.fetchTodayRecords(
+          employeeRecord.ID,
+        );
       } catch (attendanceError) {
-        console.warn("[Attendance flow] Could not read today's attendance, defaulting to [] to allow check-in:", attendanceError);
+        console.warn(
+          "[Attendance flow] Could not read today's attendance, defaulting to [] to allow check-in:",
+          attendanceError,
+        );
         appState.todayAttendance = [];
       }
       await reloadAssignedLocation();
@@ -657,7 +899,10 @@
       window.UiView.showView("main");
       startLocationTracking();
     } catch (error) {
-      window.UiView.showError(uiText.loadFailedTitle, window.CreatorApi.describeError(error));
+      window.UiView.showError(
+        uiText.loadFailedTitle,
+        window.CreatorApi.describeError(error),
+      );
     }
   }
 
@@ -681,6 +926,7 @@
   window.UiView.startClock();
   window.UiView.bindPunchButton(handlePunchClick);
   window.UiView.bindRetryButtons(handleRetry);
+  window.UiView.bindLeaveButton(handleLeaveClick);
 
   // Coming back to the tab: settings or position may have changed meanwhile.
   document.addEventListener("visibilitychange", () => {

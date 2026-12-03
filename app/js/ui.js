@@ -13,17 +13,35 @@
  *    renderTodaySummary()  renderTodayTimeline()
  *    renderGeoCard()  setLocationGraphic()  renderRadarMarker()  clearRadarMarker()
  *    renderPunchButton()  showToast()  setDebugText()
- *    bindPunchButton()  bindRetryButtons()
+ *    bindPunchButton()  bindRetryButtons()  bindLeaveButton()
  * ============================================================================
  */
 window.UiView = (function () {
   "use strict";
 
-  const { ui: uiSettings, text: uiText, app: appSettings } = window.AppConfig;
+  const {
+    ui: uiSettings,
+    text: uiText,
+    app: appSettings,
+    leave: leaveSettings,
+  } = window.AppConfig;
   const { byId, formatDistance } = window.AppUtils;
 
   const WEEKDAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const MONTH_NAMES = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
 
   /** The radar fence circle has a radius of 70 drawing units; the whole radar is 100 either side of the centre. */
   const RADAR_FENCE_RADIUS_UNITS = 70;
@@ -56,12 +74,19 @@ window.UiView = (function () {
    */
   function applyTheme() {
     Object.keys(uiSettings.theme).forEach((colourName) => {
-      const cssVariableName = "--" + colourName.replace(/[A-Z]/g, (capital) => "-" + capital.toLowerCase());
-      document.documentElement.style.setProperty(cssVariableName, uiSettings.theme[colourName]);
+      const cssVariableName =
+        "--" +
+        colourName.replace(/[A-Z]/g, (capital) => "-" + capital.toLowerCase());
+      document.documentElement.style.setProperty(
+        cssVariableName,
+        uiSettings.theme[colourName],
+      );
     });
     byId("headerLabel").textContent = appSettings.headerLabel;
     byId("summaryTiles").hidden = !uiSettings.showTodaySummary;
     byId("timelineCard").hidden = !uiSettings.showTodayTimeline;
+    byId("leaveArea").hidden = !(leaveSettings && leaveSettings.enabled);
+    byId("leaveButtonLabel").textContent = uiText.leaveButton.label;
   }
 
   /** @returns {string} "Good morning" / "Good afternoon" / "Good evening" */
@@ -76,11 +101,20 @@ window.UiView = (function () {
     function refreshClock() {
       const now = new Date();
       const hourOnTwelveHourClock = now.getHours() % 12 || 12;
-      byId("clockHoursMinutes").textContent = padTwoDigits(hourOnTwelveHourClock) + ":" + padTwoDigits(now.getMinutes());
+      byId("clockHoursMinutes").textContent =
+        padTwoDigits(hourOnTwelveHourClock) +
+        ":" +
+        padTwoDigits(now.getMinutes());
       byId("clockSeconds").textContent = padTwoDigits(now.getSeconds());
       byId("clockMeridiem").textContent = now.getHours() < 12 ? "AM" : "PM";
       byId("clockDate").textContent =
-        WEEKDAY_NAMES[now.getDay()] + ", " + now.getDate() + " " + MONTH_NAMES[now.getMonth()] + " " + now.getFullYear();
+        WEEKDAY_NAMES[now.getDay()] +
+        ", " +
+        now.getDate() +
+        " " +
+        MONTH_NAMES[now.getMonth()] +
+        " " +
+        now.getFullYear();
     }
     refreshClock();
     setInterval(refreshClock, uiSettings.clockRefreshMs);
@@ -105,7 +139,9 @@ window.UiView = (function () {
    */
   function setLocationChip(locationName, radiusText) {
     byId("locationChipName").textContent = locationName || "—";
-    byId("locationChipRadius").textContent = radiusText ? " · " + radiusText : "";
+    byId("locationChipRadius").textContent = radiusText
+      ? " · " + radiusText
+      : "";
   }
 
   /* ==========================================================================
@@ -185,13 +221,17 @@ window.UiView = (function () {
       const timesLine = document.createElement("div");
       timesLine.className = "timeline__times";
       timesLine.textContent =
-        (session.checkInText || "—") + "  →  " + (session.isOpen ? "…" : session.checkOutText || "—");
+        (session.checkInText || "—") +
+        "  →  " +
+        (session.isOpen ? "…" : session.checkOutText || "—");
 
       const detailLine = document.createElement("div");
       detailLine.className = "timeline__detail";
       const detailSuffix = session.isOpen
         ? " · " + uiText.todayTimeline.inProgress
-        : session.durationText ? " · " + session.durationText : "";
+        : session.durationText
+          ? " · " + session.durationText
+          : "";
       detailLine.textContent = "#" + (sessionIndex + 1) + detailSuffix;
 
       const textColumn = document.createElement("div");
@@ -217,15 +257,26 @@ window.UiView = (function () {
    * @param {number|null} [card.radiusMetres]
    * @param {number|null} [card.accuracyMetres]
    */
-  function renderGeoCard({ tone, title, message, distanceMetres = null, radiusMetres = null, accuracyMetres = null }) {
+  function renderGeoCard({
+    tone,
+    title,
+    message,
+    distanceMetres = null,
+    radiusMetres = null,
+    accuracyMetres = null,
+  }) {
     byId("geoCard").className = "card geo-card " + GEO_CARD_CLASS[tone];
     byId("geoTitle").textContent = title;
     byId("geoMessage").textContent = message || "";
     // No distance to show (still locating, GPS error, or field staff): hide the big number row.
     byId("geoDistanceRow").hidden = distanceMetres == null && !radiusMetres;
-    byId("geoDistance").textContent = distanceMetres != null ? formatDistance(distanceMetres) : "—";
-    byId("geoDistanceLimit").textContent = radiusMetres ? "of " + formatDistance(radiusMetres) + " allowed" : "";
-    byId("geoAccuracy").textContent = accuracyMetres != null ? "GPS ±" + formatDistance(accuracyMetres) : "";
+    byId("geoDistance").textContent =
+      distanceMetres != null ? formatDistance(distanceMetres) : "—";
+    byId("geoDistanceLimit").textContent = radiusMetres
+      ? "of " + formatDistance(radiusMetres) + " allowed"
+      : "";
+    byId("geoAccuracy").textContent =
+      accuracyMetres != null ? "GPS ±" + formatDistance(accuracyMetres) : "";
   }
 
   /**
@@ -252,16 +303,26 @@ window.UiView = (function () {
     const isBeyondRadar = unitsFromCentre > RADAR_MARKER_LIMIT_UNITS;
 
     if (isBeyondRadar) {
-      horizontalUnits = (horizontalUnits / unitsFromCentre) * RADAR_MARKER_LIMIT_UNITS;
-      verticalUnits = (verticalUnits / unitsFromCentre) * RADAR_MARKER_LIMIT_UNITS;
+      horizontalUnits =
+        (horizontalUnits / unitsFromCentre) * RADAR_MARKER_LIMIT_UNITS;
+      verticalUnits =
+        (verticalUnits / unitsFromCentre) * RADAR_MARKER_LIMIT_UNITS;
     }
 
     const marker = byId("radarYouMarker");
-    marker.style.transform = "translate(" + horizontalUnits.toFixed(1) + "px," + verticalUnits.toFixed(1) + "px)";
+    marker.style.transform =
+      "translate(" +
+      horizontalUnits.toFixed(1) +
+      "px," +
+      verticalUnits.toFixed(1) +
+      "px)";
     marker.classList.add("is-visible");
     marker.classList.toggle("is-beyond-radar", isBeyondRadar);
 
-    const accuracyUnits = Math.min(Math.max(verdict.accuracyMetres * unitsPerMetre, 0), RADAR_ACCURACY_CIRCLE_LIMIT_UNITS);
+    const accuracyUnits = Math.min(
+      Math.max(verdict.accuracyMetres * unitsPerMetre, 0),
+      RADAR_ACCURACY_CIRCLE_LIMIT_UNITS,
+    );
     byId("radarAccuracyCircle").setAttribute("r", accuracyUnits.toFixed(1));
   }
 
@@ -285,11 +346,19 @@ window.UiView = (function () {
    */
   function renderPunchButton({ punchType, isEnabled, isBusy, hintText }) {
     const buttonElement = byId("punchButton");
-    const typeClass = punchType === "checkIn" ? "punch-button--check-in" : "punch-button--check-out";
+    const typeClass =
+      punchType === "checkIn"
+        ? "punch-button--check-in"
+        : "punch-button--check-out";
     buttonElement.className =
-      "punch-button " + typeClass + (isBusy ? " is-busy" : "") + (isEnabled && !isBusy ? " is-ready" : "");
+      "punch-button " +
+      typeClass +
+      (isBusy ? " is-busy" : "") +
+      (isEnabled && !isBusy ? " is-ready" : "");
     buttonElement.disabled = !isEnabled || isBusy;
-    byId("punchLabel").textContent = isBusy ? "…" : uiText.punchButton[punchType];
+    byId("punchLabel").textContent = isBusy
+      ? "…"
+      : uiText.punchButton[punchType];
     byId("punchHint").textContent = hintText || "";
   }
 
@@ -305,7 +374,10 @@ window.UiView = (function () {
     toastElement.textContent = message;
     toastElement.className = "toast toast--" + tone + " is-visible";
     clearTimeout(toastHideTimer);
-    toastHideTimer = setTimeout(() => toastElement.classList.remove("is-visible"), uiSettings.toastDurationMs);
+    toastHideTimer = setTimeout(
+      () => toastElement.classList.remove("is-visible"),
+      uiSettings.toastDurationMs,
+    );
   }
 
   /**
@@ -333,6 +405,11 @@ window.UiView = (function () {
     byId("errorRetryButton").addEventListener("click", clickHandler);
   }
 
+  /** @param {function():void} clickHandler runs when the Apply Leave button is pressed */
+  function bindLeaveButton(clickHandler) {
+    byId("leaveButton").addEventListener("click", clickHandler);
+  }
+
   return Object.freeze({
     applyTheme,
     startClock,
@@ -352,5 +429,6 @@ window.UiView = (function () {
     setDebugText,
     bindPunchButton,
     bindRetryButtons,
+    bindLeaveButton,
   });
 })();

@@ -11,6 +11,8 @@
  *    resolveAssignedLocation()     the Add_Location record that applies to the employee
  *    readRecords()                 shared report reader (also used by attendance-api.js)
  *    getAppLinkName()              link name of the running application
+ *    getLoginEmail()               email of the Creator login user (not changeable from the URL)
+ *    openUrlInParentWindow()       redirect the Creator page that holds the widget
  *    assertSuccess()               throws unless Creator answered code 3000
  *    describeError()               turn any error into readable text
  *    lookupDisplayText()           text of a field that may be a lookup object
@@ -65,7 +67,8 @@ window.CreatorApi = (function () {
     if (typeof error === "string") return error;
 
     // Check responseText, response, or responseJSON whether string or object
-    const bodySource = error.responseText || error.response || error.responseJSON;
+    const bodySource =
+      error.responseText || error.response || error.responseJSON;
     let parsedBody = null;
     if (typeof bodySource === "string") {
       try {
@@ -78,9 +81,13 @@ window.CreatorApi = (function () {
     }
 
     if (parsedBody && parsedBody.message) {
-      return parsedBody.message + (parsedBody.code ? " (code " + parsedBody.code + ")" : "");
+      return (
+        parsedBody.message +
+        (parsedBody.code ? " (code " + parsedBody.code + ")" : "")
+      );
     }
-    if (error.message && error.code) return error.message + " (code " + error.code + ")";
+    if (error.message && error.code)
+      return error.message + " (code " + error.code + ")";
     if (error.message) return error.message;
     try {
       return JSON.stringify(error);
@@ -132,7 +139,10 @@ window.CreatorApi = (function () {
 
     // 2. Parse responseText / response / responseJSON (string or object)
     let parsedBody = null;
-    const bodySource = responseOrError.responseText || responseOrError.response || responseOrError.responseJSON;
+    const bodySource =
+      responseOrError.responseText ||
+      responseOrError.response ||
+      responseOrError.responseJSON;
     if (typeof bodySource === "string") {
       try {
         parsedBody = JSON.parse(bodySource);
@@ -144,25 +154,37 @@ window.CreatorApi = (function () {
     }
 
     if (parsedBody) {
-      const parsedCode = Number(parsedBody.code || (parsedBody.error && parsedBody.error.code));
+      const parsedCode = Number(
+        parsedBody.code || (parsedBody.error && parsedBody.error.code),
+      );
       if (parsedCode === 3100 || parsedCode === 9280) return true;
-      if (parsedBody.message && isNoRecordsText(parsedBody.message)) return true;
+      if (parsedBody.message && isNoRecordsText(parsedBody.message))
+        return true;
     }
 
     // 3. String representation check
     const textToCheck = [
       responseOrError.message,
       responseOrError.statusText,
-      typeof responseOrError.responseText === "string" ? responseOrError.responseText : "",
-      typeof responseOrError.response === "string" ? responseOrError.response : "",
+      typeof responseOrError.responseText === "string"
+        ? responseOrError.responseText
+        : "",
+      typeof responseOrError.response === "string"
+        ? responseOrError.response
+        : "",
       typeof responseOrError === "string" ? responseOrError : "",
     ].join(" ");
 
     if (isNoRecordsText(textToCheck)) return true;
 
     // 4. HTTP 400 with criteria in Zoho Creator means 0 matching records
-    const httpStatus = Number(responseOrError.status || responseOrError.statusCode);
-    if (httpStatus === 400 && (textToCheck.includes("9280") || isNoRecordsText(textToCheck))) {
+    const httpStatus = Number(
+      responseOrError.status || responseOrError.statusCode,
+    );
+    if (
+      httpStatus === 400 &&
+      (textToCheck.includes("9280") || isNoRecordsText(textToCheck))
+    ) {
       return true;
     }
 
@@ -176,8 +198,47 @@ window.CreatorApi = (function () {
    * @returns {Object} the same response
    */
   function assertSuccess(response, actionDescription) {
-    if (response && (response.code === SUCCESS_CODE || response.code === undefined)) return response;
+    if (
+      response &&
+      (response.code === SUCCESS_CODE || response.code === undefined)
+    )
+      return response;
     throw new Error(actionDescription + " failed: " + describeError(response));
+  }
+
+  /** @returns {string} email of the logged-in Creator user ("" before initialise() has finished) */
+  function getLoginEmail() {
+    return String(session.loginEmail || "").trim();
+  }
+
+  /**
+   * Sends the person to another address. The widget sits in a frame, so Creator's own
+   * navigateParentURL() is used; plain window.open() is the fallback.
+   * @param {string} url
+   * @param {"same"|"new"} openIn
+   */
+  function openUrlInParentWindow(url, openIn) {
+    const target = openIn === "new" ? "new" : "same";
+    try {
+      if (
+        typeof ZOHO !== "undefined" &&
+        ZOHO.CREATOR &&
+        ZOHO.CREATOR.UTIL &&
+        ZOHO.CREATOR.UTIL.navigateParentURL
+      ) {
+        ZOHO.CREATOR.UTIL.navigateParentURL({
+          action: "open",
+          url: url,
+          window: target,
+        });
+        return;
+      }
+    } catch (navigationError) {
+      debugWarn(
+        "navigateParentURL() failed: " + describeError(navigationError),
+      );
+    }
+    window.open(url, target === "new" ? "_blank" : "_top");
   }
 
   /** @returns {string} link name of the Creator application the widget runs in */
@@ -193,7 +254,8 @@ window.CreatorApi = (function () {
    */
   function lookupDisplayText(fieldValue) {
     if (fieldValue == null) return "";
-    if (typeof fieldValue === "object") return fieldValue.display_value || fieldValue.zc_display_value || "";
+    if (typeof fieldValue === "object")
+      return fieldValue.display_value || fieldValue.zc_display_value || "";
     return String(fieldValue);
   }
 
@@ -203,7 +265,10 @@ window.CreatorApi = (function () {
    * @returns {string} the same text
    */
   function assertSafeForCriteria(text) {
-    if (/["\\]/.test(text)) throw new Error("The value \"" + text + "\" contains characters that are not allowed.");
+    if (/["\\]/.test(text))
+      throw new Error(
+        'The value "' + text + '" contains characters that are not allowed.',
+      );
     return text;
   }
 
@@ -219,7 +284,11 @@ window.CreatorApi = (function () {
    * @param {string[]} [request.fieldLinkNames] fields to fetch (see creator.readOnlyNeededFields)
    * @returns {Promise<Object[]>}
    */
-  async function readRecords({ reportName, criteria = "", fieldLinkNames = null }) {
+  async function readRecords({
+    reportName,
+    criteria = "",
+    fieldLinkNames = null,
+  }) {
     const sdkRequest = {
       app_name: session.appLinkName,
       report_name: reportName,
@@ -236,7 +305,9 @@ window.CreatorApi = (function () {
       response = await ZOHO.CREATOR.DATA.getRecords(sdkRequest);
     } catch (error) {
       if (isNoRecordsResponse(error)) return [];
-      throw new Error("Read " + reportName + " failed: " + describeError(error));
+      throw new Error(
+        "Read " + reportName + " failed: " + describeError(error),
+      );
     }
     if (isNoRecordsResponse(response)) return [];
     return assertSuccess(response, "Read " + reportName).data || [];
@@ -299,8 +370,12 @@ window.CreatorApi = (function () {
    */
   function getPageParameter(logicalName) {
     if (!pageParameters.trusted[logicalName]) return "";
-    const wantedName = String(pageParameters.names[logicalName] || logicalName).toLowerCase();
-    const matchingKey = Object.keys(session.pageParameterValues).find((key) => key.toLowerCase() === wantedName);
+    const wantedName = String(
+      pageParameters.names[logicalName] || logicalName,
+    ).toLowerCase();
+    const matchingKey = Object.keys(session.pageParameterValues).find(
+      (key) => key.toLowerCase() === wantedName,
+    );
     if (matchingKey === undefined) return "";
     const value = session.pageParameterValues[matchingKey];
     return value == null ? "" : String(value).trim();
@@ -350,9 +425,15 @@ window.CreatorApi = (function () {
     });
 
     return records.map((record) => {
-      const radiusUnitText = lookupDisplayText(record[locationFields.radiusUnit]).trim().toLowerCase();
+      const radiusUnitText = lookupDisplayText(
+        record[locationFields.radiusUnit],
+      )
+        .trim()
+        .toLowerCase();
       const isKilometres = radiusUnitText
-        ? geoFence.kilometreUnitValues.some((unitValue) => unitValue.toLowerCase() === radiusUnitText)
+        ? geoFence.kilometreUnitValues.some(
+            (unitValue) => unitValue.toLowerCase() === radiusUnitText,
+          )
         : geoFence.fallbackRadiusUnit === "kilometres";
       const radiusAsEntered = record[locationFields.radius];
 
@@ -361,8 +442,14 @@ window.CreatorApi = (function () {
         name: lookupDisplayText(record[locationFields.name]),
         latitude: parseFloat(record[locationFields.latitude]),
         longitude: parseFloat(record[locationFields.longitude]),
-        latitudeAsEntered: record[locationFields.latitude] === undefined ? null : record[locationFields.latitude],
-        longitudeAsEntered: record[locationFields.longitude] === undefined ? null : record[locationFields.longitude],
+        latitudeAsEntered:
+          record[locationFields.latitude] === undefined
+            ? null
+            : record[locationFields.latitude],
+        longitudeAsEntered:
+          record[locationFields.longitude] === undefined
+            ? null
+            : record[locationFields.longitude],
         radiusMetres: parseFloat(radiusAsEntered) * (isKilometres ? 1000 : 1),
         radiusAsEntered: radiusAsEntered === undefined ? null : radiusAsEntered,
         radiusUnitAsEntered: radiusUnitText || "(none)",
@@ -379,34 +466,57 @@ window.CreatorApi = (function () {
    * @returns {Promise<{location:OfficeLocation|null, requestedName:string, availableNames:string[]}>}
    */
   async function resolveAssignedLocation(employeeRecord) {
-    const requestedValue = getPageParameter("locationName") || employeeRecord[fieldNames.employee.assignedLocation];
-    if (!requestedValue) return { location: null, requestedName: "", availableNames: [] };
+    const requestedValue =
+      getPageParameter("locationName") ||
+      employeeRecord[fieldNames.employee.assignedLocation];
+    if (!requestedValue)
+      return { location: null, requestedName: "", availableNames: [] };
 
     const requestedName = lookupDisplayText(requestedValue).trim();
-    const requestedRecordId = typeof requestedValue === "object" ? requestedValue.ID : null;
+    const requestedRecordId =
+      typeof requestedValue === "object" ? requestedValue.ID : null;
     const allLocations = await fetchAllLocations();
 
     const matchesRequest = (candidate) =>
-      (requestedRecordId && String(candidate.recordId) === String(requestedRecordId)) ||
-      (requestedName && candidate.name.trim().toLowerCase() === requestedName.toLowerCase()) ||
+      (requestedRecordId &&
+        String(candidate.recordId) === String(requestedRecordId)) ||
+      (requestedName &&
+        candidate.name.trim().toLowerCase() === requestedName.toLowerCase()) ||
       (requestedName && String(candidate.recordId) === requestedName);
 
     const matchedLocation = allLocations.find(matchesRequest) || null;
 
     debugGroup("OFFICE LOOKUP", "#1f9d6b", [
-      ["Looking for", requestedName + (requestedRecordId ? " (ID " + requestedRecordId + ")" : " (by name)")],
-      ["Rows in report", allLocations.length + " in " + creator.reports.locations],
+      [
+        "Looking for",
+        requestedName +
+          (requestedRecordId
+            ? " (ID " + requestedRecordId + ")"
+            : " (by name)"),
+      ],
+      [
+        "Rows in report",
+        allLocations.length + " in " + creator.reports.locations,
+      ],
       ...allLocations.map((candidate, index) => [
         "Row " + (index + 1),
         (matchesRequest(candidate) ? "MATCH  " : "       ") +
-          candidate.name + " | lat=" + candidate.latitude + " lng=" + candidate.longitude +
-          " | radius=" + (candidate.radiusMetres > 0 ? candidate.radiusMetres + " m" : "NOT SET"),
+          candidate.name +
+          " | lat=" +
+          candidate.latitude +
+          " lng=" +
+          candidate.longitude +
+          " | radius=" +
+          (candidate.radiusMetres > 0
+            ? candidate.radiusMetres + " m"
+            : "NOT SET"),
       ]),
     ]);
 
     let location = matchedLocation ? Object.assign({}, matchedLocation) : null;
     const radiusOverrideMetres = parseFloat(getPageParameter("radiusOverride"));
-    if (location && radiusOverrideMetres > 0) location.radiusMetres = radiusOverrideMetres; // only when config trusts it
+    if (location && radiusOverrideMetres > 0)
+      location.radiusMetres = radiusOverrideMetres; // only when config trusts it
 
     return {
       location,
@@ -424,6 +534,8 @@ window.CreatorApi = (function () {
     readRecords,
     isNoRecordsResponse,
     getAppLinkName,
+    getLoginEmail,
+    openUrlInParentWindow,
     assertSuccess,
     describeError,
     lookupDisplayText,
