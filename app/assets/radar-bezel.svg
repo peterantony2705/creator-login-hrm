@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <defs>
+    <radialGradient id="radarHolo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#1e3a63" stop-opacity="0.95"/>
+      <stop offset="65%" stop-color="#112440" stop-opacity="0.98"/>
+      <stop offset="100%" stop-color="#0a182d" stop-opacity="1"/>
+    </radialGradient>
+    <radialGradient id="radarGlowRing" cx="50%" cy="50%" r="50%">
+      <stop offset="65%" stop-color="#38bdf8" stop-opacity="0"/>
+      <stop offset="70%" stop-color="#38bdf8" stop-opacity="0.3"/>
+      <stop offset="75%" stop-color="#38bdf8" stop-opacity="0"/>
+      <stop offset="90%" stop-color="#d99a1e" stop-opacity="0"/>
+      <stop offset="95%" stop-color="#d99a1e" stop-opacity="0.25"/>
+      <stop offset="100%" stop-color="#d99a1e" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Modern Sapphire HUD Plate -->
+  <circle cx="100" cy="100" r="98" fill="url(#radarHolo)" stroke="rgba(255,255,255,0.18)" stroke-width="1.5"/>
+  <circle cx="100" cy="100" r="98" fill="url(#radarGlowRing)"/>
+
+  <!-- Concentric Distance Ticks -->
+  <circle cx="100" cy="100" r="82" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1" stroke-dasharray="2 3"/>
+  <circle cx="100" cy="100" r="52" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1" stroke-dasharray="2 3"/>
+  <circle cx="100" cy="100" r="20" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
+
+  <!-- Circular Outer Degree Ticks (Every 30 degrees) -->
+  <g stroke="rgba(255,255,255,0.3)" stroke-width="1.2">
+    <line x1="100" y1="2" x2="100" y2="8" />
+    <line x1="100" y1="192" x2="100" y2="198" />
+    <line x1="2" y1="100" x2="8" y2="100" />
+    <line x1="192" y1="100" x2="198" y2="100" />
+    
+    <!-- 30 deg -->
+    <line x1="149" y1="15.1" x2="146" y2="20.3" />
+    <!-- 60 deg -->
+    <line x1="184.9" y1="51" x2="179.7" y2="54" />
+    <!-- 120 deg -->
+    <line x1="184.9" y1="149" x2="179.7" y2="146" />
+    <!-- 150 deg -->
+    <line x1="149" y1="184.9" x2="146" y2="179.7" />
+    <!-- 210 deg -->
+    <line x1="51" y1="184.9" x2="54" y2="179.7" />
+    <!-- 240 deg -->
+    <line x1="15.1" y1="149" x2="20.3" y2="146" />
+    <!-- 300 deg -->
+    <line x1="15.1" y1="51" x2="20.3" y2="54" />
+    <!-- 330 deg -->
+    <line x1="51" y1="15.1" x2="54" y2="20.3" />
+  </g>
+
+  <!-- Diagonal Sub-Crosshairs -->
+  <g stroke="rgba(255,255,255,0.08)" stroke-width="1" stroke-dasharray="3 4">
+    <line x1="30" y1="30" x2="170" y2="170"/>
+    <line x1="170" y1="30" x2="30" y2="170"/>
+  </g>
+
+  <!-- Cardinal Direction Indicators -->
+  <text x="100" y="16" fill="rgba(255,255,255,0.8)" font-family="monospace" font-size="8.5" font-weight="700" text-anchor="middle">N</text>
+  <text x="100" y="190" fill="rgba(255,255,255,0.6)" font-family="monospace" font-size="7.5" font-weight="600" text-anchor="middle">S</text>
+  <text x="187" y="103" fill="rgba(255,255,255,0.6)" font-family="monospace" font-size="7.5" font-weight="600" text-anchor="middle">E</text>
+  <text x="13" y="103" fill="rgba(255,255,255,0.6)" font-family="monospace" font-size="7.5" font-weight="600" text-anchor="middle">W</text>
+</svg>

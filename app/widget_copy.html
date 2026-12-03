@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<!--
+  widget.html - page structure only. No logic, no text from the business (those live in js/config.js).
+
+  Sections, top to bottom
+    1. Page header        location chip, employee profile, live clock
+    2. Loading view       placeholder blocks while data loads
+    3. Error view         shown when something cannot load
+    4. Main view          status line, location card, check-in/out button,
+                          optional summary tiles and today's timeline
+    5. Camera dialog      opens before check-in / check-out
+    6. Toast              short success / error message
+
+  Script order matters: each file uses the ones above it.
+-->
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Attendance</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@500;600&display=swap"
+    rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+  <!-- Zoho Creator JS API v2 -->
+  <script src="https://static.zohocdn.com/creator/widgets/version/2.0/widgetsdk-min.js"></script>
+</head>
+
+<body>
+  <div class="app-shell">
+
+    <!-- ===== 1. PAGE HEADER ===== -->
+    <header class="page-header is-loading" id="pageHeader">
+      <div class="page-header__top-row">
+        <span class="location-chip">
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+            <path fill="currentColor"
+              d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z" />
+          </svg>
+          <span id="locationChipName">&mdash;</span><span id="locationChipRadius"></span>
+        </span>
+        <span class="header-label" id="headerLabel"></span>
+      </div>
+
+      <div class="profile">
+        <div class="profile__avatar" id="avatarInitials"></div>
+        <div class="profile__text">
+          <p class="profile__greeting" id="greetingText">&nbsp;</p>
+          <h1 class="profile__name" id="employeeName">&nbsp;</h1>
+          <p class="profile__details" id="employeeDetails">&nbsp;</p>
+        </div>
+      </div>
+
+      <div class="clock">
+        <div class="clock__time">
+          <span class="clock__hours-minutes" id="clockHoursMinutes">--:--</span><span class="clock__seconds"
+            id="clockSeconds">--</span><span class="clock__meridiem" id="clockMeridiem"></span>
+        </div>
+        <div class="clock__date" id="clockDate"></div>
+      </div>
+    </header>
+
+    <main class="content-sheet">
+
+      <!-- ===== 2. LOADING VIEW ===== -->
+      <section id="loadingView" class="section-stack">
+        <div class="skeleton skeleton--medium"></div>
+        <div class="skeleton skeleton--large"></div>
+        <div class="skeleton skeleton--small"></div>
+      </section>
+
+      <!-- ===== 3. ERROR VIEW ===== -->
+      <section id="errorView" class="card center-text" hidden>
+        <h3 class="error-title" id="errorTitle"></h3>
+        <p class="muted-text" id="errorMessage"></p>
+        <button class="text-link-button" id="errorRetryButton" type="button">Retry</button>
+      </section>
+
+      <!-- ===== 4. MAIN VIEW ===== -->
+      <section id="mainView" class="section-stack" hidden>
+
+        <!-- Latest check-in / check-out status -->
+        <div class="card status-card">
+          <span class="status-dot status-dot--idle" id="statusDot"></span>
+          <div class="status-card__text"><b id="statusHeadline"></b><span id="statusDetail"></span></div>
+        </div>
+
+        <!-- Location card: radar + distance + GPS accuracy -->
+        <div class="card geo-card geo-card--locating" id="geoCard" aria-live="polite">
+          <svg class="radar" id="radarSvg" viewBox="0 0 200 200" role="img"
+            aria-label="Your position relative to the office">
+            <circle class="radar__outer" cx="100" cy="100" r="96" />
+            <circle class="radar__fence" cx="100" cy="100" r="70" />
+            <circle class="radar__middle" cx="100" cy="100" r="35" />
+            <line class="radar__axis" x1="100" y1="8" x2="100" y2="192" />
+            <line class="radar__axis" x1="8" y1="100" x2="192" y2="100" />
+            <text class="radar__north" x="100" y="19" text-anchor="middle">N</text>
+            <g class="radar__office">
+              <circle cx="100" cy="100" r="9" />
+              <path d="M96 103v-6l4-3 4 3v6z" />
+            </g>
+            <g id="radarYouMarker" class="radar__you">
+              <circle id="radarAccuracyCircle" class="radar__accuracy" cx="100" cy="100" r="0" />
+              <circle class="radar__pulse" cx="100" cy="100" r="8" />
+              <circle class="radar__dot" cx="100" cy="100" r="5.5" />
+            </g>
+          </svg>
+
+          <!-- Field staff have no office to measure from: a pin replaces the radar -->
+          <svg class="field-pin" id="fieldPinSvg" viewBox="0 0 200 200" aria-hidden="true" hidden>
+            <circle class="field-pin__ring" cx="100" cy="100" r="86" />
+            <circle class="field-pin__ring field-pin__ring--inner" cx="100" cy="100" r="56" />
+            <circle class="field-pin__pulse" cx="100" cy="150" r="10" />
+            <path class="field-pin__body" d="M100 36c-24 0-42 18-42 42 0 32 42 78 42 78s42-46 42-78c0-24-18-42-42-42z" />
+            <circle class="field-pin__hole" cx="100" cy="78" r="15" />
+          </svg>
+
+          <div class="geo-card__info">
+            <p class="geo-card__title" id="geoTitle"></p>
+            <p class="geo-card__message" id="geoMessage"></p>
+            <div class="geo-card__distance" id="geoDistanceRow"><span id="geoDistance">&mdash;</span><small id="geoDistanceLimit"></small></div>
+            <div class="geo-card__footer">
+              <span id="geoAccuracy"></span>
+              <button class="text-link-button" id="retryLocationButton" type="button">&#8635; Retry</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- On-screen debug panel (only with &debug=1) -->
+        <pre class="debug-panel" id="debugPanel" hidden></pre>
+
+        <!-- Check-in / check-out button -->
+        <div class="punch-area">
+          <button class="punch-button punch-button--check-in" id="punchButton" type="button" disabled>
+            <span class="punch-button__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="26" height="26">
+                <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                  stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5" />
+              </svg>
+            </span>
+            <span class="punch-button__label" id="punchLabel">Check In</span>
+          </button>
+          <p class="punch-button__hint" id="punchHint"></p>
+        </div>
+
+        <!-- Optional: today's summary tiles (config.js: ui.showTodaySummary) -->
+        <div class="summary-tiles" id="summaryTiles" hidden>
+          <div class="summary-tile"><b id="tileSessions">0</b><span>Sessions</span></div>
+          <div class="summary-tile"><b id="tileWorked">00h 00m</b><span>Worked</span></div>
+          <div class="summary-tile"><b id="tileDistance">&mdash;</b><span>From office</span></div>
+        </div>
+
+        <!-- Optional: today's timeline (config.js: ui.showTodayTimeline) -->
+        <div class="card" id="timelineCard" hidden>
+          <h2 class="card__title">Today</h2>
+          <div class="timeline" id="timelineList"></div>
+        </div>
+
+      </section>
+    </main>
+  </div>
+
+  <!-- ===== 5. CAMERA DIALOG ===== -->
+  <div class="camera-modal" id="cameraModal" hidden role="dialog" aria-modal="true" aria-labelledby="cameraTitle">
+    <div class="camera-modal__box">
+      <div class="camera-modal__header">
+        <h3 id="cameraTitle">Take a photo</h3>
+        <button class="camera-modal__close" id="cameraCloseButton" type="button" aria-label="Cancel">&times;</button>
+      </div>
+
+      <!-- Step A: live camera -->
+      <div id="cameraLiveStep">
+        <div class="camera-frame"><video id="cameraVideo" playsinline muted></video></div>
+        <button class="button button--primary" id="cameraCaptureButton" type="button" disabled>Capture</button>
+      </div>
+
+      <!-- Step B: preview of the captured photo -->
+      <div id="cameraPreviewStep" hidden>
+        <div class="camera-frame"><img id="cameraPreviewImage" alt="Captured photo preview"></div>
+        <div class="camera-actions">
+          <button class="button button--ghost" id="cameraRetakeButton" type="button">Retake</button>
+          <button class="button button--primary" id="cameraUseButton" type="button">Use photo</button>
+        </div>
+      </div>
+
+      <!-- Step C: live camera unavailable -> use the phone's own camera app -->
+      <div id="cameraErrorStep" hidden class="center-text">
+        <p class="muted-text" id="cameraErrorMessage"></p>
+        <label class="button button--primary camera-file-label">Open phone camera
+          <input type="file" id="cameraFileInput" accept="image/*" capture="user" hidden>
+        </label>
+        <button class="text-link-button" id="cameraRetryButton" type="button">Try live camera again</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 6. TOAST ===== -->
+  <div class="toast" id="toastMessage" role="status"></div>
+
+  <!-- Scripts: order matters -->
+  <script src="js/config.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/geo.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/attendance-api.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/camera.js"></script>
+  <script src="js/main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,10 @@
+/node_modules
+/dist
+/.agents
+.env
+cert.pem
+key.pem
+login_process_v2.code-workspace
+/.env
+
+package-lock.json

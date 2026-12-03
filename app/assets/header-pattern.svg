@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="polyGrad1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#1d4ed8" stop-opacity="0.02"/>
+    </linearGradient>
+    <linearGradient id="polyGrad2" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#d99a1e" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#b45309" stop-opacity="0.01"/>
+    </linearGradient>
+    <linearGradient id="lineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.02"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.02"/>
+    </linearGradient>
+    <radialGradient id="glowAmber" cx="80%" cy="20%" r="50%">
+      <stop offset="0%" stop-color="#d99a1e" stop-opacity="0.3"/>
+      <stop offset="60%" stop-color="#d99a1e" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowCyan" cx="15%" cy="85%" r="55%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.22"/>
+      <stop offset="70%" stop-color="#047857" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Ambient Light Orbs -->
+  <rect width="800" height="400" fill="url(#glowAmber)" />
+  <rect width="800" height="400" fill="url(#glowCyan)" />
+
+  <!-- Modern Architectural Polygonal Mesh -->
+  <g stroke="url(#lineGrad)" stroke-width="1" stroke-dasharray="none" fill="none">
+    <!-- Facets -->
+    <polygon points="120,40 280,-20 360,90 210,130" fill="url(#polyGrad1)" />
+    <polygon points="360,90 510,30 590,140 430,190" fill="url(#polyGrad1)" />
+    <polygon points="510,30 680,-30 760,80 590,140" fill="url(#polyGrad2)" />
+    <polygon points="590,140 760,80 820,210 650,260" fill="url(#polyGrad2)" />
+    
+    <polygon points="0,150 160,110 210,240 40,290" fill="url(#polyGrad1)" />
+    <polygon points="210,240 380,180 440,310 270,360" fill="url(#polyGrad2)" />
+    <polygon points="440,310 610,250 670,380 500,430" fill="url(#polyGrad1)" />
+
+    <!-- Isometric Coordinate Wireframe Lines -->
+    <line x1="0" y1="80" x2="800" y2="280" opacity="0.4" />
+    <line x1="0" y1="180" x2="800" y2="380" opacity="0.3" />
+    <line x1="0" y1="280" x2="480" y2="400" opacity="0.25" />
+    <line x1="160" y1="0" x2="0" y2="160" opacity="0.35" />
+    <line x1="360" y1="0" x2="0" y2="360" opacity="0.3" />
+    <line x1="560" y1="0" x2="160" y2="400" opacity="0.35" />
+    <line x1="760" y1="0" x2="360" y2="400" opacity="0.3" />
+
+    <!-- Subtle Nodes / Constellation points -->
+    <circle cx="210" cy="130" r="2.5" fill="#ffffff" opacity="0.4" />
+    <circle cx="360" cy="90" r="3" fill="#d99a1e" opacity="0.6" />
+    <circle cx="590" cy="140" r="2.5" fill="#ffffff" opacity="0.4" />
+    <circle cx="210" cy="240" r="2" fill="#3b82f6" opacity="0.5" />
+    <circle cx="440" cy="310" r="3" fill="#10b981" opacity="0.6" />
+    <circle cx="650" cy="260" r="2" fill="#ffffff" opacity="0.3" />
+  </g>
+</svg>
