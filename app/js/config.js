@@ -115,8 +115,8 @@ window.AppConfig = {
     // Form: Add_Location
     location: {
       name: "Location_Name",
-      latitude: "Latitude1", // plain text field filled by the admin (decimal degrees)
-      longitude: "Longitude1", // plain text field filled by the admin (decimal degrees)
+      latitude: "Location_Latitude", // plain text field filled by the admin (decimal degrees)
+      longitude: "Location_Longitude", // plain text field filled by the admin (decimal degrees)
       radius: "Radius", // decimal
       radiusUnit: "Radius_Type", // picklist: "Metter" / "KM"
     },
